@@ -1,7 +1,8 @@
 ---
-// The famous names as rows of hot dogs, on a plain linear scale (no log tricks): each 🌭 is a round number of the page's
-// unit, the last one cut to its fraction, so a row's length is its value. The Costco hot dog sits in the chart as its own
-// row and as a thin line through every row. Losses run left of zero as grey hot dogs owed.
+// The famous names as piles of hot dogs. In Costco hot dogs every dog is drawn: 220 is 220 hot dogs. The other units run
+// into the billions, so there each 🌭 is a round number and the caption says which. Every pile wraps at the same width and
+// uses the same dog size, so area is honest. Costco itself is a pile of one. Losses are grey: hot dogs owed.
+import Pile from './Pile.astro';
 import { G, compact, count, type Company, type Unit } from '../lib/glizzy';
 
 interface Props {
@@ -10,83 +11,45 @@ interface Props {
   href: (slug: string) => string;
 }
 const { rows, U, href } = Astro.props;
-const D = 22; // hot dogs across the widest row
 const all = [...rows.map((r) => ({ c: r.c as Company | null, v: r.d.v })), { c: null, v: G }].sort((a, b) => b.v - a.v);
-const n = (v: number) => v / U.per;
-const hi = Math.max(0, ...all.map((r) => n(r.v)));
-const lo = Math.min(0, ...all.map((r) => n(r.v)));
 const nice = (x: number) => {
   const e = 10 ** Math.floor(Math.log10(x));
   return [1, 2, 5, 10].map((m) => m * e).find((s) => s >= x)!;
 };
-const k = nice(Math.max((hi - lo) / D, 1e-9)); // units per hot dog
-const span = (hi - lo) / k; // hot dogs across the track
-const zero = -lo / k / span; // where zero sits, as a fraction of the track
-const at = (x: number) => `${((x / k / span + zero) * 100).toFixed(3)}%`;
-const per = (x: number) => (U.id === 'hot-dogs' ? (x === 1 ? 'a year' : `${compact(x)} years`) : U.id === 'days' ? (x === 1 ? 'a day' : `${compact(x)} days`) : compact(x));
-const legend = U.id === 'combos' ? `Each 🌭 here is ${per(k)} $1.50 combo${k === 1 ? '' : 's'}.` : `Each 🌭 here is ${per(k)} of Costco hot dog sales.`;
-const dogs = (x: number) => {
-  const q = Math.abs(x) / k;
-  const whole = Math.floor(q);
-  return { whole, part: q - whole };
-};
+const max = Math.max(...all.map((r) => Math.abs(r.v / U.per)));
+const k = U.grid ? 1 : nice(max / 250); // units per hot dog
+const most = max / k;
+const cols = Math.min(40, Math.max(10, Math.ceil(Math.sqrt(most * 4))));
+const per = (x: number) => (U.id === 'days' ? (x === 1 ? 'a day' : `${compact(x)} days`) : compact(x));
+const legend = U.grid
+  ? 'Every 🌭 is a year of Costco hot dog sales.'
+  : U.id === 'combos'
+    ? `Each 🌭 here is ${per(k)} $1.50 combos.`
+    : `Each 🌭 here is ${per(k)} of Costco hot dog sales.`;
 ---
 
-<figure class="bars" style={`--dog:calc(100cqw / ${span.toFixed(4)})`} aria-label={`${rows.map((r) => `${r.c.name} ${count(r.d.v, U)}`).join(', ')}; the Costco hot dog is ${count(G, U)}. ${legend}`}>
-  {
-    all.map(({ c, v }) => {
-      const x = n(v);
-      const { whole, part } = dogs(x);
-      const neg = x < 0;
-      const Row = c ? 'a' : 'div';
-      return (
-        <Row href={c ? href(c.slug) : undefined} class="bar-row group">
-          <span class:list={['truncate text-[14px]', c ? 'font-[600] group-hover:underline' : 'font-[800]']}>{c ? c.name : '🌭 Costco hot dog'}</span>
-          <span class="track relative h-full">
-            <span class:list={['absolute inset-y-0 flex items-center', neg && 'flex-row-reverse opacity-25 grayscale']} style={neg ? `right:calc(100% - ${at(0)})` : `left:${at(0)}`}>
-              {Array.from({ length: whole }, () => <span class="d emoji" aria-hidden="true">🌭</span>)}
-              {part > 0.03 && <span class="d emoji" style={`width:calc(var(--dog) * ${part.toFixed(3)})`} aria-hidden="true">🌭</span>}
-              {whole === 0 && part <= 0.03 && x !== 0 && <span class="sliver" aria-hidden="true" />}
+<figure class="bars" aria-label={`${rows.map((r) => `${r.c.name} ${count(r.d.v, U)}`).join(', ')}; the Costco hot dog is ${count(G, U)}. ${legend}`}>
+  <div class="inner flex flex-col gap-4" style={`--s:min(22px, 100cqw / ${cols})`}>
+    {
+      all.map(({ c, v }) => {
+        const Row = c ? 'a' : 'div';
+        return (
+          <Row href={c ? href(c.slug) : undefined} class:list={['group block', !c && 'border-y-2 border-ink py-3']}>
+            <span class="mb-1.5 flex items-baseline justify-between gap-4 text-[14px]">
+              <span class:list={['truncate', c ? 'font-[600] group-hover:underline' : 'font-[800]']}>{c ? c.name : 'Costco hot dog'}</span>
+              <span class:list={['num shrink-0', c ? 'font-[600]' : 'font-[800]', v < 0 && 'text-muted']}>{count(v, U)}</span>
             </span>
-            <span class="absolute inset-y-0 w-px bg-ink/60" style={`left:${at(G / U.per)}`} />
-          </span>
-          <span class:list={['num text-right text-[13px]', c ? 'font-[600]' : 'font-[800]']}>{count(v, U)}</span>
-        </Row>
-      );
-    })
-  }
-  <figcaption class="mt-3 text-[13px] text-muted">{legend}</figcaption>
+            <Pile q={v / U.per / k} cols={cols} ghost={v < 0} />
+          </Row>
+        );
+      })
+    }
+  </div>
+  <figcaption class="mt-4 text-[13px] text-muted">{legend}{all.some((r) => r.v < 0) && ' Grey ones are owed.'}</figcaption>
 </figure>
 
 <style>
   .bars {
-    display: grid;
-  }
-  .bar-row {
-    display: grid;
-    grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 3.4rem;
-    gap: 10px;
-    align-items: center;
-    height: 30px;
-  }
-  .track {
     container-type: inline-size;
-  }
-  .d {
-    display: inline-block;
-    flex: none;
-    width: var(--dog);
-    overflow: hidden;
-    white-space: nowrap;
-    font-size: calc(var(--dog) / 1.15);
-    line-height: 1;
-    text-align: left;
-  }
-  .sliver {
-    width: 2px;
-    height: 12px;
-    border-radius: 1px;
-    background: currentColor;
-    opacity: 0.35;
   }
 </style>
