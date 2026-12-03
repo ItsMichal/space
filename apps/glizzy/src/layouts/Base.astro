@@ -1,0 +1,82 @@
+---
+import '../styles/global.css';
+import Search from '../components/Search';
+import { companies, G, HOTDOG, SITE, compact, num, usd, unit as getUnit, type UnitId } from '../lib/glizzy';
+
+interface Props {
+  title: string;
+  description: string;
+  /** card id under /og/ and /share/ (index for the home page) */
+  card: string;
+  alt: string;
+  jsonld?: object;
+  /** the hot dog unit the page counts in, for the footer's key */
+  unit?: UnitId;
+  noindex?: boolean;
+}
+const { title, description, card, alt, jsonld, unit = 'hot-dogs', noindex = false } = Astro.props;
+const U = getUnit(unit);
+const url = new URL(Astro.url.pathname, SITE).href;
+const og = `${SITE}/og/${card}.png`;
+const items = companies.map((c) => ({ slug: c.slug, name: c.name, n: num(c.mult) }));
+const src = HOTDOG.sources[0]?.url;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={url} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+
+    <meta property="og:site_name" content="The Glizzy Index" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={og} />
+    <meta property="og:image:secure_url" content={og} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@halmicc" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={og} />
+    <meta name="twitter:image:alt" content={alt} />
+    <link rel="image_src" href={og} />
+    {jsonld && <script type="application/ld+json" set:html={JSON.stringify(jsonld)} />}
+  </head>
+  <body class="min-h-dvh">
+    <div class="mx-auto max-w-2xl px-5 sm:px-8">
+      <header class="flex h-16 items-center justify-between gap-4 sm:h-20">
+        <a href="/" class="flex shrink-0 items-center gap-1.5 text-[16px] font-[650] tracking-[-0.02em]">
+          <span class="emoji text-[20px]" aria-hidden="true">🌭</span> Glizzy Index
+        </a>
+        <Search client:load items={items} />
+      </header>
+      <a href="https://halmic.com/" class="text-[13px] text-muted hover:text-ink">← halmic</a>
+      <main class="pt-12 pb-24 sm:pt-16">
+        <slot />
+      </main>
+      <footer class="border-t border-line py-6 text-[13px] leading-relaxed text-muted">
+        <slot name="footer" />
+        <p>
+          <span class="emoji">🌭</span> = {U.each}{U.id !== 'combos' && <>, {usd(U.per)}</>}. Costco sold {compact(HOTDOG.units)} at ${HOTDOG.price.toFixed(2)} in {HOTDOG.unitsYear}{src && <> (<a class="underline" href={src} rel="nofollow noopener">source</a>)</>}. Satire, not advice.
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

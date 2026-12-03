@@ -1,0 +1,26 @@
+---
+// One 🌭 per year of Costco hot dog sales, the last one cut to the fraction. Below one, a single large partial dog; at
+// zero, a grey ghost; below zero, grey ghosts for the hot dogs owed. Past 300 dogs, each stands for 10 (or 100, ...) years.
+interface Props {
+  n: number;
+  label: string;
+}
+const { n, label } = Astro.props;
+const a = Math.abs(n);
+const per = a > 300 ? 10 ** Math.ceil(Math.log10(a / 300)) : 1;
+const k = a / per;
+const whole = Math.floor(k);
+const part = k - whole;
+const big = a < 1;
+const ghost = n <= 0;
+---
+
+<div>
+  <div class:list={['dogs', big ? 'text-[clamp(96px,30vw,160px)]' : 'text-[clamp(18px,4.6vw,26px)]']} role="img" aria-label={label}>
+    {Array.from({ length: whole }, () => <span class:list={['dog emoji', ghost && 'ghost']} aria-hidden="true">🌭</span>)}
+    {part > 0.02 && <span class:list={['dog emoji', ghost && 'ghost']} style={`width:${(part * 1.2).toFixed(3)}em`} aria-hidden="true">🌭</span>}
+    {n === 0 && <span class="dog emoji ghost" aria-hidden="true">🌭</span>}
+  </div>
+  {per > 1 && <p class="mt-3 text-[13px] text-muted">Each <span class="emoji">🌭</span> here is {per} years of hot dogs.</p>}
+  {n < 0 && <p class="mt-3 text-[13px] text-muted">In the hole by this many years of hot dogs.</p>}
+</div>
