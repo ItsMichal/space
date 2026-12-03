@@ -9,6 +9,7 @@
   --muted: #767676;
   --line: #ededed;
   --soft: #f4f4f4;
+  --low: #cdcdcd;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -18,6 +19,7 @@
     --muted: #8f8f8f;
     --line: #1f1f1f;
     --soft: #171717;
+    --low: #3d3d3d;
   }
 }
 :root[data-theme='dark'] {
@@ -27,6 +29,7 @@
   --muted: #8f8f8f;
   --line: #1f1f1f;
   --soft: #171717;
+  --low: #3d3d3d;
 }
 
 @theme {
@@ -36,6 +39,7 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-soft: var(--soft);
+  --color-low: var(--low);
 }
 
 html {
@@ -80,4 +84,12 @@ body {
 .dog.ghost {
   filter: grayscale(1);
   opacity: 0.18;
+}
+
+/* flags show only in the US vs Europe view, where where-from is the point */
+.flag {
+  display: none;
+}
+:root[data-cmp='useu'] .flag {
+  display: inline;
 }

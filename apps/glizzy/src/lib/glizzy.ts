@@ -142,3 +142,30 @@ export function ranked(m: Metric) {
     .sort((a, b) => b.d.v - a.d.v);
   return { rows, missing: companies.length - rows.length };
 }
+
+// ---- filters: where a company is from, and how far along its funding is ----
+const EUROPE = new Set(['FR', 'GB', 'UK', 'DE', 'SE', 'NL', 'CH', 'NO', 'FI', 'ES', 'IT']);
+export const REGIONS = [
+  { id: 'all', label: 'Everywhere' },
+  { id: 'us', label: 'US' },
+  { id: 'eu', label: 'Europe' },
+  { id: 'useu', label: 'US vs Europe' },
+  { id: 'cn', label: 'China' },
+] as const;
+export const region = (c: Company) => (c.country === 'US' ? 'us' : EUROPE.has(c.country) ? 'eu' : c.country === 'CN' ? 'cn' : 'other');
+export const STAGES = [
+  { id: 'all', label: 'Any stage' },
+  { id: 'early', label: 'Seed to Series C' },
+  { id: 'late', label: 'Series D and later' },
+  { id: 'public', label: 'Public' },
+  { id: 'exit', label: 'Bought or sold' },
+] as const;
+export function stage(c: Company): 'early' | 'late' | 'public' | 'exit' {
+  const s = (c as Company & { stage?: string | null }).stage ?? '';
+  if (/^IPO/i.test(s)) return 'public';
+  if (/acqui|combination|chapter 11/i.test(s)) return 'exit';
+  if (/seed|series [abc]\b|first external|bootstrapped/i.test(s)) return 'early';
+  return 'late';
+}
+/** the names most people know; they get the bar chart */
+export const FAMOUS = ['openai', 'anthropic', 'xai', 'mistral', 'deepseek', 'perplexity', 'cursor', 'midjourney', 'hugging-face', 'cohere', 'elevenlabs', 'scale-ai'];
