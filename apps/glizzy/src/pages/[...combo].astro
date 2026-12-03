@@ -20,7 +20,7 @@ const below = rows.filter((r) => r.d.v < G);
 const head = `${M.label} in ${U.label}`;
 const where = viewLabel(v);
 const isHome = homePath(v) === '/';
-const title = isHome ? 'The Glizzy Index: AI revenue in Costco hot dogs' : `${where ? `${where}: ` : ''}${head} · Glizzy Index`;
+const title = isHome ? "The Glizzy Index: AI revenue in Costco Hot Dogs' Revenue" : `${where ? `${where}: ` : ''}${head} · Glizzy Index`;
 const description =
   v.m === 'revenue' && !where
     ? `Costco makes ${usd(G)} a year selling $1.50 hot dogs. ${below.length} of ${rows.length} AI companies make less. Every AI lab's revenue, counted in hot dogs.`

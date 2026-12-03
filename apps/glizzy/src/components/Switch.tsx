@@ -3,7 +3,7 @@ import { Menu } from '@base-ui/react/menu';
 type Opt = { id: string; label: string; href: string };
 type Props = { metrics: Opt[]; units: Opt[]; m: string; u: string; joiner?: string };
 
-/** "AI revenue in Costco hot dogs", where both halves are menus of links to the other pre-rendered pages */
+/** "AI revenue in Costco Hot Dogs' Revenue", where both halves are menus of links to the other pre-rendered pages */
 function Pick({ opts, current, name }: { opts: Opt[]; current: string; name: string }) {
   const cur = opts.find((o) => o.id === current) ?? opts[0];
   return (

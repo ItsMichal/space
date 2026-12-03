@@ -105,7 +105,7 @@ export const METRICS: Metric[] = [
   { id: 'funding', label: 'AI funding', noun: 'funding raised', get: (c) => { const e = ex(c); return e.funding == null ? null : { v: e.funding, asOf: e.fundingAsOf ?? '', src: e.fundingSource, kind: 'funding raised' }; } },
 ];
 export const UNITS_: Unit[] = [
-  { id: 'hot-dogs', label: 'Costco hot dogs', per: G, each: 'a year of Costco hot dog sales', grid: true },
+  { id: 'hot-dogs', label: "Costco Hot Dogs' Revenue", per: G, each: 'a year of Costco hot dog sales', grid: true },
   { id: 'combos', label: '$1.50 combos', per: HOTDOG.price, each: 'one $1.50 hot dog and soda', grid: false },
   { id: 'days', label: 'hot dog days', per: G / 365, each: 'a day of Costco hot dog sales', grid: false },
 ];

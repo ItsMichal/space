@@ -17,7 +17,7 @@ hot dogs: one emoji per year of hot dog sales, the last one cut to the fraction.
 
 - `src/data/data.json`: the whole dataset (hot dog units and price, one row per company with sources and notes).
 - `src/lib/glizzy.ts`: derived metrics and number formatting. `src/lib/copy.ts`: the one-line verdicts (meta and alt text). `src/components/Dogs.astro`: the hot dog count.
-- The title is two menus, "AI revenue ▾ in Costco hot dogs ▾". Every pair is its own pre-rendered page and card:
+- The title is two menus, "AI revenue ▾ in Costco Hot Dogs' Revenue ▾". Every pair is its own pre-rendered page and card:
   measure (`revenue`, `profit`, `valuation`, `funding`) and unit (`hot-dogs` = a year of sales, `combos` = one $1.50
   combo, `days` = a day of sales). Paths: `/`, `/valuation/`, `/in-combos/`, `/profit/in-days/`, and the same after
   `/vs/<slug>/`. A measure only appears once at least five companies have a figure for it.
