@@ -1,0 +1,144 @@
+import data from '../data/data.json' with { type: 'json' };
+
+type RawCompany = (typeof data.companies)[number];
+
+export const HOTDOG = data.hotdog;
+export const KALSHI = data.kalshi;
+/** One glizzy: what Costco takes in from $1.50 hot dog combos in a year. */
+export const G = HOTDOG.revenue;
+export const SITE = 'https://glizzy.halmic.com';
+export const HOST = 'glizzy.halmic.com';
+
+export type Company = RawCompany & {
+  /** revenue in glizzies (revenue / G) */
+  mult: number;
+  /** $1.50 combos needed to match the revenue */
+  dogs: number;
+  /** price-to-glizzy: valuation / G, i.e. years of hot dog money */
+  pg: number | null;
+  rank: number;
+};
+
+const FLAGS: Record<string, string> = {
+  US: '🇺🇸', FR: '🇫🇷', CN: '🇨🇳', DE: '🇩🇪', GB: '🇬🇧', UK: '🇬🇧', CA: '🇨🇦', IL: '🇮🇱', JP: '🇯🇵', KR: '🇰🇷',
+  SE: '🇸🇪', NL: '🇳🇱', IN: '🇮🇳', AE: '🇦🇪', CH: '🇨🇭', SG: '🇸🇬', NO: '🇳🇴', FI: '🇫🇮', ES: '🇪🇸', IT: '🇮🇹',
+};
+export const flag = (cc: string) => FLAGS[cc] ?? '🏳️';
+
+export const companies: Company[] = data.companies
+  .map((c) => ({ ...c, mult: c.revenue / G, dogs: c.revenue / HOTDOG.price, pg: c.valuation ? c.valuation / G : null, rank: 0 }))
+  .sort((a, b) => b.mult - a.mult || (b.valuation ?? 0) - (a.valuation ?? 0))
+  .map((c, i) => ({ ...c, rank: i + 1 }));
+
+export const bySlug = (slug: string) => companies.find((c) => c.slug === slug);
+export const below = companies.filter((c) => c.mult < 1);
+
+// ---- formatting: short, tabular ----
+const UNITS: [number, string][] = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+const trim = (s: string) => (s.includes('.') ? s.replace(/\.?0+$/, '') : s);
+export function compact(n: number, digits = 3): string {
+  const fmt = (q: number) => (q >= 100 ? String(Math.round(q)) : trim(q.toPrecision(digits)));
+  if (n === 0) return '0';
+  for (const [v, s] of UNITS) if (Math.abs(n) >= v) return `${fmt(n / v)}${s}`;
+  return fmt(n);
+}
+export const usd = (n: number) => `$${compact(n)}`;
+
+/** a multiple of the hot dog: 92×, 12.4×, 1.35×, 0.84× */
+export function x(m: number): string {
+  if (m === 0) return '0×';
+  if (m >= 100) return `${Math.round(m).toLocaleString('en-US')}×`;
+  if (m >= 10) return `${trim(m.toFixed(1))}×`;
+  if (m >= 1) return `${trim(m.toFixed(2))}×`;
+  return `${m >= 0.01 ? m.toFixed(2) : m.toPrecision(1)}×`;
+}
+
+/** the same number without the ×, for "136 🌭" */
+export const num = (m: number) => x(m).slice(0, -1);
+
+/** How long it takes to earn one glizzy (a year of hot dog money). */
+export function pace(m: number): { value: string; unit: string } {
+  if (m === 0) return { value: '∞', unit: 'years' };
+  const days = 365 / m;
+  if (days < 1) return { value: trim((days * 24).toPrecision(2)), unit: 'hours' };
+  if (days < 365) return { value: trim(days.toPrecision(2)), unit: 'days' };
+  return { value: trim((days / 365).toPrecision(2)), unit: 'years' };
+}
+
+export const month = (ym: string) => {
+  const [y, m] = ym.split('-').map(Number);
+  return m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : ym;
+};
+export const side = (m: number) => (m >= 1 ? 'above' : 'below');
+
+// ---- the two switches in the title: which AI figure, counted in which hot dog unit ----
+type Extra = {
+  profit?: number | null;
+  profitAnnualized?: number | null;
+  profitKind?: string | null;
+  profitPeriod?: string | null;
+  profitAsOf?: string | null;
+  profitSource?: string | null;
+  funding?: number | null;
+  fundingAsOf?: string | null;
+  fundingSource?: string | null;
+};
+export type MetricId = 'revenue' | 'profit' | 'valuation' | 'funding';
+export type UnitId = 'hot-dogs' | 'combos' | 'days';
+export type Metric = { id: MetricId; label: string; noun: string; get: (c: Company) => { v: number; asOf: string; src?: string | null; kind?: string } | null };
+export type Unit = { id: UnitId; label: string; per: number; each: string; grid: boolean };
+
+const ex = (c: Company) => c as Company & Extra;
+export const METRICS: Metric[] = [
+  { id: 'revenue', label: 'AI revenue', noun: 'revenue', get: (c) => ({ v: c.revenue, asOf: c.revenueAsOf, src: c.revenueSource, kind: `${c.revenueKind} revenue` }) },
+  {
+    id: 'profit',
+    label: 'AI profit',
+    noun: 'profit',
+    get: (c) => {
+      const e = ex(c);
+      const v = e.profitAnnualized ?? e.profit;
+      return v == null ? null : { v, asOf: e.profitAsOf ?? '', src: e.profitSource, kind: [e.profitKind, e.profitPeriod && e.profitAnnualized != null ? `${e.profitPeriod}, annualized` : e.profitPeriod].filter(Boolean).join(', ') };
+    },
+  },
+  { id: 'valuation', label: 'AI valuations', noun: 'valuation', get: (c) => (c.valuation == null ? null : { v: c.valuation, asOf: c.valuationAsOf, src: c.valuationSource, kind: 'valuation' }) },
+  { id: 'funding', label: 'AI funding', noun: 'funding raised', get: (c) => { const e = ex(c); return e.funding == null ? null : { v: e.funding, asOf: e.fundingAsOf ?? '', src: e.fundingSource, kind: 'funding raised' }; } },
+];
+export const UNITS_: Unit[] = [
+  { id: 'hot-dogs', label: 'Costco hot dogs', per: G, each: 'a year of Costco hot dog sales', grid: true },
+  { id: 'combos', label: '$1.50 combos', per: HOTDOG.price, each: 'one $1.50 hot dog and soda', grid: false },
+  { id: 'days', label: 'hot dog days', per: G / 365, each: 'a day of Costco hot dog sales', grid: false },
+];
+/** metrics that have figures for at least a few companies (profit and funding wait on data) */
+export const metrics = METRICS.filter((m) => companies.filter((c) => m.get(c)).length >= 5);
+export const metric = (id: string) => METRICS.find((m) => m.id === id)!;
+export const unit = (id: string) => UNITS_.find((u) => u.id === id)!;
+
+/** path suffix for a combo; the defaults (revenue, hot dogs) are the bare path */
+export const suffix = (m: MetricId, u: UnitId) => `${m === 'revenue' ? '' : `${m}/`}${u === 'hot-dogs' ? '' : `in-${u}/`}`;
+export const combos = metrics.flatMap((m) => UNITS_.map((u) => ({ m: m.id, u: u.id })));
+export const comboParam = (m: MetricId, u: UnitId) => suffix(m, u).replace(/\/$/, '') || undefined;
+export const parseCombo = (s?: string): { m: MetricId; u: UnitId } => {
+  const parts = (s ?? '').split('/').filter(Boolean);
+  const u = (parts.find((p) => p.startsWith('in-'))?.slice(3) ?? 'hot-dogs') as UnitId;
+  const m = (parts.find((p) => !p.startsWith('in-')) ?? 'revenue') as MetricId;
+  return { m, u };
+};
+/** card file id: openai, openai.profit, openai.profit.combos, index.days */
+export const cardId = (base: string, m: MetricId, u: UnitId) => [base, m === 'revenue' ? '' : m, u === 'hot-dogs' ? '' : u].filter(Boolean).join('.');
+
+const MINUS = '−';
+/** a count in the chosen unit: 136, 0.65, −37 in hot dogs; 33.3B or 49.6K for the small units */
+export function count(v: number, u: Unit): string {
+  const n = v / u.per;
+  const s = u.id === 'hot-dogs' ? num(Math.abs(n)) : compact(Math.abs(n));
+  return n < 0 ? MINUS + s : s;
+}
+/** rows for a list: companies with a figure, sorted high to low, and how many have none */
+export function ranked(m: Metric) {
+  const rows = companies
+    .map((c) => ({ c, d: m.get(c) }))
+    .filter((r): r is { c: Company; d: NonNullable<ReturnType<Metric['get']>> } => r.d != null)
+    .sort((a, b) => b.d.v - a.d.v);
+  return { rows, missing: companies.length - rows.length };
+}

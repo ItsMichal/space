@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "halmic-glizzy",
+  "compatibility_date": "2026-10-01",
+  // Static only: no Worker script, everything is served from ./dist (built by `npm run build`).
+  "assets": { "directory": "./dist", "not_found_handling": "404-page", "html_handling": "auto-trailing-slash" },
+  // Requires the halmic.com zone in the Cloudflare account. workers.dev and preview URLs are off: glizzy.halmic.com is the only address.
+  "routes": [{ "pattern": "glizzy.halmic.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

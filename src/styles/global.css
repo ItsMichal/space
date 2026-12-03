@@ -1,0 +1,83 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter-tight/wght.css';
+
+/* Black on white. The hot dog emoji is the only colour on the site. */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --ink: #0a0a0a;
+  --muted: #767676;
+  --line: #ededed;
+  --soft: #f4f4f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --ink: #f5f5f5;
+    --muted: #8f8f8f;
+    --line: #1f1f1f;
+    --soft: #171717;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --ink: #f5f5f5;
+  --muted: #8f8f8f;
+  --line: #1f1f1f;
+  --soft: #171717;
+}
+
+@theme {
+  --font-sans: 'Inter Tight Variable', 'Helvetica Neue', Helvetica, Arial, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --color-bg: var(--bg);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+}
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  background: var(--bg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.emoji {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* the hot dog count: one emoji per year of Costco hot dog sales, the last one cut to the fraction */
+.dogs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1em;
+  line-height: 1;
+}
+.dog {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.dog.ghost {
+  filter: grayscale(1);
+  opacity: 0.18;
+}

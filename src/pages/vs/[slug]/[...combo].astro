@@ -1,0 +1,86 @@
+---
+// One company, one measure, one hot dog unit. /vs/openai/ is revenue in Costco hot dogs; /vs/openai/profit/in-combos/ etc.
+import Base from '../../../layouts/Base.astro';
+import Dogs from '../../../components/Dogs.astro';
+import Share from '../../../components/Share';
+import Switch from '../../../components/Switch';
+import { companies, G, SITE, HOTDOG, metrics, UNITS_, metric, unit, suffix, combos, comboParam, parseCombo, cardId, ranked, count, usd, month, type Company, type MetricId, type UnitId } from '../../../lib/glizzy';
+
+export function getStaticPaths() {
+  return companies.flatMap((c) => combos.map(({ m, u }) => ({ params: { slug: c.slug, combo: comboParam(m, u) }, props: { c } })));
+}
+const { c } = Astro.props as { c: Company };
+const { m, u } = parseCombo(Astro.params.combo);
+const M = metric(m);
+const U = unit(u);
+const d = M.get(c);
+const n = d ? d.v / U.per : null;
+const { rows } = ranked(M);
+const i = rows.findIndex((r) => r.c === c);
+const prev = i > 0 ? rows[i - 1].c : undefined;
+const next = i >= 0 ? rows[i + 1]?.c : rows[0]?.c;
+const shown = d ? count(d.v, U) : '?';
+const url = `${SITE}/vs/${c.slug}/${suffix(m, u)}`;
+const per = U.id === 'combos' ? `$${HOTDOG.price.toFixed(2)}` : usd(U.per);
+const money = (v: number) => (v < 0 ? `−${usd(-v)}` : usd(v));
+const title = `${c.name} ${M.noun} = ${shown} ${U.label} · Glizzy Index`;
+const description = d
+  ? `${c.name}'s ${M.noun}, ${money(d.v)}, is ${shown} ${U.label} (${U.each}, ${per}).`
+  : `${c.name} hasn't published its ${M.noun}.`;
+const opts = {
+  metrics: metrics.map((x) => ({ id: x.id, label: x.noun, href: `/vs/${c.slug}/${suffix(x.id as MetricId, u)}` })),
+  units: UNITS_.map((x) => ({ id: x.id, label: x.label, href: `/vs/${c.slug}/${suffix(m, x.id as UnitId)}` })),
+};
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: title,
+  description,
+  url,
+  isPartOf: { '@type': 'WebSite', name: 'The Glizzy Index', url: `${SITE}/` },
+  about: { '@type': 'Organization', name: c.name },
+};
+const link = (href: string | null | undefined, text: string) => (href ? `<a class="underline" href="${href}" rel="nofollow noopener">${text}</a>` : text);
+const go = (x: Company) => `/vs/${x.slug}/${suffix(m, u)}`;
+---
+
+<Base title={title} description={description} card={cardId(c.slug, m, u)} alt={description} jsonld={jsonld} unit={u} noindex={!d}>
+  <h1 class="text-[clamp(28px,6vw,44px)] leading-tight font-[700] tracking-[-0.03em]">{c.name}</h1>
+  <p class="mt-1 text-[17px] font-[550] tracking-[-0.01em] text-muted">
+    <Switch client:load {...opts} m={m} u={u} />
+  </p>
+  <p class="num mt-4 flex items-baseline text-[clamp(88px,26vw,200px)] leading-[0.9] font-[800] tracking-[-0.06em]">
+    {shown}<span class="emoji ml-[0.08em] text-[0.42em]" aria-label={U.label}>🌭</span>
+  </p>
+  <p class="mt-4 text-[15px] text-muted">
+    {d ? <>{money(d.v)} ÷ {per}{U.id !== 'combos' && <>, {U.each}</>}</> : <>{c.name} hasn't published its {M.noun}.</>}
+  </p>
+
+  {
+    U.grid && n != null && (
+      <div class="mt-10">
+        <Dogs n={n} label={description} />
+      </div>
+    )
+  }
+
+  {d && <div class="mt-12">
+    <Share client:visible url={url} image={`/share/${cardId(c.slug, m, u)}.png`} file={`glizzy-index-${cardId(c.slug, m, u)}.png`} text={`${c.name} ${M.noun} = ${shown} ${U.label} 🌭`} />
+  </div>}
+
+  <nav class="mt-20 flex justify-between gap-4 text-[15px] font-[600]" aria-label="More comparisons">
+    {prev ? <a href={go(prev)} class="truncate hover:underline">← {prev.name}</a> : <span />}
+    {next ? <a href={go(next)} class="truncate text-right hover:underline">{next.name} →</a> : <a href={`/${suffix(m, u)}`} class="hover:underline">All →</a>}
+  </nav>
+
+  <Fragment slot="footer">
+    {
+      d && (
+        <p class="mb-2">
+          <Fragment set:html={`${c.name}: ${link(d.src, `${money(d.v)} ${d.kind ?? M.noun}`)}${d.asOf ? `, ${month(d.asOf)}` : ''}.`} />
+        </p>
+      )
+    }
+    {(c.notes || c.extraNotes) && <details class="mb-2"><summary class="cursor-pointer">Notes</summary><p class="mt-1">{c.notes}</p>{c.extraNotes && <p class="mt-1">{c.extraNotes}</p>}</details>}
+  </Fragment>
+</Base>
