@@ -1,4 +1,4 @@
-// Layout check (needs Chrome and a running server: PORT=4563 node serve.mjs): every cluster of the Watch bento must be hole-free at 4 / 3 / 2 columns with 0..6 clips, and every project must stay one contiguous group; New, Play, Work, Posts (when present) and Elsewhere are checked at each width too; New must be one row (its two tiles side by side).
+// Layout check (needs Chrome and a running server: PORT=4563 node serve.mjs): every cluster of the Watch bento must be hole-free at 4 / 3 / 2 columns with 0..6 clips, and every project must stay one contiguous group; New, Play, Work, Posts (when present) and Elsewhere are checked at each width too; New must be one row at 4 and 3 columns (its three tiles side by side) and two rows at 2.
 // usage: node scripts/check-holes.mjs [base-url]   (uses scripts/shot.mjs for the headless Chrome session)
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -25,7 +25,7 @@ const run = (sel, n, w, cols, rows) => {
 };
 for (const [w, cols] of [[1440, 4], [800, 3], [390, 2]]) {
   for (const n of [0, 1, 2, 3, 4, 5, 6]) run('.b-watch', n, w, cols);
-  run('.b-new', 0, w, cols, 1);
+  run('.b-new', 0, w, cols, cols === 2 ? 2 : 1);
   for (const sel of ['.b-play', '.b-work', '.b-posts', '.b-else']) run(sel, 0, w, cols);
 }
 process.exit(fail ? 1 : 0);

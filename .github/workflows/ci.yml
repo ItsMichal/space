@@ -21,6 +21,7 @@ jobs:
       michal: ${{ steps.f.outputs.michal }}
       halmic: ${{ steps.f.outputs.halmic }}
       sports: ${{ steps.f.outputs.sports }}
+      glizzy: ${{ steps.f.outputs.glizzy }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -45,6 +46,12 @@ jobs:
               - '.github/actions/**'
             sports:
               - 'apps/sports/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/ci.yml'
+              - '.github/actions/**'
+            glizzy:
+              - 'apps/glizzy/**'
               - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/ci.yml'
@@ -113,4 +120,17 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Worker config sanity (no upload)
         working-directory: apps/sports
+        run: npx wrangler deploy --dry-run
+
+  build-glizzy:
+    needs: changes
+    if: needs.changes.outputs.glizzy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build the site and its share cards
+        run: npm run build:glizzy
+      - name: Worker config sanity (no upload)
+        working-directory: apps/glizzy
         run: npx wrangler deploy --dry-run

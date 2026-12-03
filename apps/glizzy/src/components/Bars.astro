@@ -1,0 +1,55 @@
+---
+// The famous names as piles of hot dogs. In Costco hot dogs every dog is drawn: 220 is 220 hot dogs. The other units run
+// into the billions, so there each 🌭 is a round number and the caption says which. Every pile wraps at the same width and
+// uses the same dog size, so area is honest. Costco itself is a pile of one. Losses are grey: hot dogs owed.
+import Pile from './Pile.astro';
+import { G, compact, count, type Company, type Unit } from '../lib/glizzy';
+
+interface Props {
+  rows: { c: Company; d: { v: number } }[];
+  U: Unit;
+  href: (slug: string) => string;
+}
+const { rows, U, href } = Astro.props;
+const all = [...rows.map((r) => ({ c: r.c as Company | null, v: r.d.v })), { c: null, v: G }].sort((a, b) => b.v - a.v);
+const nice = (x: number) => {
+  const e = 10 ** Math.floor(Math.log10(x));
+  return [1, 2, 5, 10].map((m) => m * e).find((s) => s >= x)!;
+};
+const max = Math.max(...all.map((r) => Math.abs(r.v / U.per)));
+const k = U.grid ? 1 : nice(max / 250); // units per hot dog
+const most = max / k;
+const cols = Math.min(40, Math.max(10, Math.ceil(Math.sqrt(most * 4))));
+const per = (x: number) => (U.id === 'days' ? (x === 1 ? 'a day' : `${compact(x)} days`) : compact(x));
+const legend = U.grid
+  ? 'Every 🌭 is a year of Costco hot dog sales.'
+  : U.id === 'combos'
+    ? `Each 🌭 here is ${per(k)} $1.50 combos.`
+    : `Each 🌭 here is ${per(k)} of Costco hot dog sales.`;
+---
+
+<figure class="bars" aria-label={`${rows.map((r) => `${r.c.name} ${count(r.d.v, U)}`).join(', ')}; the Costco hot dog is ${count(G, U)}. ${legend}`}>
+  <div class="inner flex flex-col gap-4" style={`--s:min(22px, 100cqw / ${cols})`}>
+    {
+      all.map(({ c, v }) => {
+        const Row = c ? 'a' : 'div';
+        return (
+          <Row href={c ? href(c.slug) : undefined} class:list={['group block', !c && 'border-y-2 border-ink py-3']}>
+            <span class="mb-1.5 flex items-baseline justify-between gap-4 text-[14px]">
+              <span class:list={['truncate', c ? 'font-[600] group-hover:underline' : 'font-[800]']}>{c ? c.name : 'Costco hot dog'}</span>
+              <span class:list={['num shrink-0', c ? 'font-[600]' : 'font-[800]', v < 0 && 'text-muted']}>{count(v, U)}</span>
+            </span>
+            <Pile q={v / U.per / k} cols={cols} ghost={v < 0} />
+          </Row>
+        );
+      })
+    }
+  </div>
+  <figcaption class="mt-4 text-[13px] text-muted">{legend}{all.some((r) => r.v < 0) && ' Grey ones are owed.'}</figcaption>
+</figure>
+
+<style>
+  .bars {
+    container-type: inline-size;
+  }
+</style>

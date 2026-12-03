@@ -1,0 +1,27 @@
+---
+// One 🌭 per year of Costco hot dog sales, every one drawn, the last cut to the fraction. Below one, a single large partial
+// dog; at zero, a grey ghost; below zero, grey ghosts for the hot dogs owed. Big piles get smaller dogs, never fewer.
+import Pile from './Pile.astro';
+interface Props {
+  n: number;
+  label: string;
+}
+const { n, label } = Astro.props;
+const a = Math.abs(n);
+const big = a < 1;
+const cols = Math.min(40, Math.max(12, Math.ceil(Math.sqrt(a * 3))));
+const size = big ? 'min(160px, 30cqw)' : `min(28px, 100cqw / ${cols})`;
+---
+
+<div class="dogs-wrap">
+  <div role="img" aria-label={label} style={`--s:${size}`}>
+    <Pile q={big ? (n === 0 ? 1 : a) : a} cols={big ? 1 : cols} ghost={n <= 0} />
+  </div>
+  {n < 0 && <p class="mt-3 text-[13px] text-muted">In the hole by this many years of hot dogs.</p>}
+</div>
+
+<style>
+  .dogs-wrap {
+    container-type: inline-size;
+  }
+</style>

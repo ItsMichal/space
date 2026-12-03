@@ -23,7 +23,7 @@ export function derive({ videos, exclude, curation, games, posts }) {
 
 const t = (id, size, label, o = {}) => ({ id, size, label, ...o });
 // the picture a tile shows, as a path on halmic.com (build.mjs uses the same files; the editor's preview draws it). Video tiles show /videos/<id>.jpg.
-export const COVERS = { trades: '/work/swipe-trades/cover.jpg', sports: '/work/memesports/cover.jpg' };
+export const COVERS = { trades: '/work/swipe-trades/cover.jpg', sports: '/work/memesports/cover.jpg', glizzy: '/work/glizzy-index/cover.jpg' };
 
 // tier archive: the game keeps its page and a tile on /games/ (behind the Play section's "All games" link) but has none on the home page (innerOnly).
 // sections in their default order; a cluster belongs to one section. anchor: other pages link to the section's id, so it cannot be hidden.
@@ -34,8 +34,8 @@ export function model(content) {
   const { films, episodes, edits, gl, posts, vc } = d;
   const lead4 = posts.length >= 4;
   const clusters = {
-    // the two newest projects side by side: Swipe Trades is one cell wide at 3 and 2 columns, MemeSports fills the rest of the row
-    new: { name: 'New projects', tiles: [t('trades:lead', 'x4', 'Swipe Trades', { img: COVERS.trades })], flex: t('sports:lead', null, 'MemeSports', { img: COVERS.sports }) },
+    // the newest projects: Swipe Trades is two cells wide at 4 columns (one at 3 and 2), the Glizzy Index one, MemeSports fills the rest of the row
+    new: { name: 'New projects', tiles: [t('trades:lead', 'x4', 'Swipe Trades', { img: COVERS.trades }), t('glizzy:lead', 'one', 'The Glizzy Index', { img: COVERS.glizzy })], flex: t('sports:lead', null, 'MemeSports', { img: COVERS.sports }) },
     films: { name: films[0]?.group ?? 'Short films', tiles: [t(`film:${films[0].id}`, 'lead', films[0].name ?? films[0].title), t(`film:${films[1].id}`, 'x4', films[1].name ?? films[1].title)], flex: t('films:year', null, 'Year and runtime') },
     fifa: { name: vc.series.title, tiles: [t('fifa:year', 'x4', 'First episode year'), ...episodes.slice().reverse().map((v) => t(`ep:${v.id}`, 'one', `Episode ${v.ep}`)), t('fifa:minutes', 'x4', 'Minutes of bad shots')], flex: null },
     edits: { name: 'More from the channel', tiles: edits.map((v) => t(`video:${v.id}`, 'one', v.title)), flex: t('edits:youtube', null, 'All videos on YouTube') },

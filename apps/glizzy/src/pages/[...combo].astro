@@ -1,0 +1,94 @@
+---
+// The index: "AI <measure> in <hot dog unit>", narrowed by region and funding stage. Every view is its own pre-rendered
+// page (see views in lib/glizzy.ts); / is revenue in Costco hot dogs, everywhere, any stage.
+import Base from '../layouts/Base.astro';
+import Switch from '../components/Switch';
+import Bars from '../components/Bars.astro';
+import Filters from '../components/Filters.astro';
+import { G, SITE, metrics, UNITS_, metric, unit, views, homePath, parseView, viewExists, viewRows, viewCard, viewLabel, inView, companies, count, usd, flag, FAMOUS, type View } from '../lib/glizzy';
+
+export function getStaticPaths() {
+  return views.map((v) => ({ params: { combo: homePath(v).replace(/^\/|\/$/g, '') || undefined } }));
+}
+const v = parseView(Astro.params.combo);
+const M = metric(v.m);
+const U = unit(v.u);
+const rows = viewRows(v);
+const missing = companies.filter((c) => inView(c, v.r, v.s)).length - rows.length;
+const above = rows.filter((r) => r.d.v >= G);
+const below = rows.filter((r) => r.d.v < G);
+const head = `${M.label} in ${U.label}`;
+const where = viewLabel(v);
+const isHome = homePath(v) === '/';
+const title = isHome ? "The Glizzy Index: AI revenue in Costco Hot Dogs' Revenue" : `${where ? `${where}: ` : ''}${head} · Glizzy Index`;
+const description =
+  v.m === 'revenue' && !where
+    ? `Costco makes ${usd(G)} a year selling $1.50 hot dogs. ${below.length} of ${rows.length} AI companies make less. Every AI lab's revenue, counted in hot dogs.`
+    : `${M.label}${where ? ` (${where})` : ''} for ${rows.length} companies, counted in ${U.label} (${U.each}). ${rows[0] ? `${rows[0].c.name} leads with ${count(rows[0].d.v, U)}; ${below.length} sit below the Costco hot dog.` : ''}`;
+// switching the measure or unit keeps the filters when that view exists
+const keep = (to: View) => homePath(viewExists(to) ? to : { ...to, r: 'all', s: 'all' });
+const opts = {
+  metrics: metrics.map((x) => ({ id: x.id, label: x.label, href: keep({ ...v, m: x.id }) })),
+  units: UNITS_.map((x) => ({ id: x.id, label: x.label, href: keep({ ...v, u: x.id }) })),
+};
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@type': 'Dataset',
+  name: `The Glizzy Index: ${head}${where ? `, ${where}` : ''}`,
+  description,
+  url: `${SITE}${homePath(v)}`,
+  creator: { '@type': 'Person', name: 'halmic', url: 'https://halmic.com/' },
+  variableMeasured: [`${M.noun} (USD)`, `${M.noun} in ${U.label}`],
+  isAccessibleForFree: true,
+};
+const row = 'flex items-baseline justify-between gap-4 border-b border-line py-3 text-[clamp(19px,3.4vw,24px)] tracking-[-0.02em]';
+const href = (slug: string) => `/vs/${slug}/${homePath({ ...v, r: 'all', s: 'all' }).slice(1)}`;
+const famous = rows.filter((r) => FAMOUS.includes(r.c.slug));
+const bars = famous.length >= 3 ? famous : rows.slice(0, 12);
+const showFlags = v.r === 'us-vs-europe';
+const name = (c: (typeof rows)[number]['c']) => `${showFlags ? `<span class="emoji">${flag(c.country)}</span> ` : ''}${c.name}`;
+---
+
+<Base title={title} description={description} card={viewCard(v)} alt={`The Glizzy Index: ${head}${where ? `, ${where}` : ''}.`} jsonld={jsonld} unit={v.u}>
+  <h1 class="text-[clamp(28px,6vw,44px)] leading-tight font-[700] tracking-[-0.03em] text-balance">
+    <Switch client:load {...opts} m={v.m} u={v.u} />
+  </h1>
+
+  <Filters v={v} />
+
+  {
+    bars.length >= 2 && (
+      <div class="mt-10">
+        <Bars rows={bars} U={U} href={href} />
+      </div>
+    )
+  }
+
+  <ol class="mt-12 sm:mt-14">
+    {
+      above.map(({ c, d }) => (
+        <li>
+          <a href={href(c.slug)} class={`${row} font-[600] hover:[&>span:first-child]:underline`}>
+            <span class="truncate" set:html={name(c)} />
+            <span class="num shrink-0">{count(d.v, U)} <span class="emoji">🌭</span></span>
+          </a>
+        </li>
+      ))
+    }
+    <li class="my-[-1px] flex items-baseline justify-between gap-4 border-y-2 border-ink py-4 text-[clamp(19px,3.4vw,24px)] font-[800] tracking-[-0.02em]">
+      <span><span class="emoji">🌭</span> Costco hot dog index</span>
+      <span class="num">{count(G, U)} <span class="emoji">🌭</span></span>
+    </li>
+    {
+      below.map(({ c, d }) => (
+        <li>
+          <a href={href(c.slug)} class={`${row} font-[500] text-muted hover:text-ink`}>
+            <span class="truncate" set:html={name(c)} />
+            <span class="num shrink-0">{count(d.v, U)} <span class="emoji opacity-60">🌭</span></span>
+          </a>
+        </li>
+      ))
+    }
+  </ol>
+  {missing > 0 && <p class="mt-6 text-[15px] text-muted">{missing} more don't say.</p>}
+</Base>

@@ -1,0 +1,32 @@
+---
+// Two rows of chips, each a link to its own pre-rendered page (so every view can be found and shared). A view with nobody
+// in it has no page, so its chip is shown greyed out instead of linking.
+import { REGIONS, STAGES, homePath, viewExists, type View } from '../lib/glizzy';
+interface Props {
+  v: View;
+}
+const { v } = Astro.props;
+const chip = 'inline-flex h-8 shrink-0 items-center rounded-full px-3 text-[13px] font-[600]';
+const rows = [
+  { label: 'Where', items: REGIONS.map((r) => ({ id: r.id, label: r.label, to: { ...v, r: r.id } as View, on: v.r === r.id })) },
+  { label: 'Funding stage', items: STAGES.map((s) => ({ id: s.id, label: s.label, to: { ...v, s: s.id } as View, on: v.s === s.id })) },
+];
+---
+
+<nav class="mt-6 flex flex-col gap-2" aria-label="Filter companies">
+  {
+    rows.map((row) => (
+      <div class="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label={row.label}>
+        {row.items.map((it) =>
+          it.on ? (
+            <span class={`${chip} bg-ink text-bg`} aria-current="page">{it.label}</span>
+          ) : viewExists(it.to) ? (
+            <a href={homePath(it.to)} class={`${chip} bg-soft text-ink hover:bg-line`}>{it.label}</a>
+          ) : (
+            <span class={`${chip} bg-soft text-muted opacity-50`} aria-disabled="true">{it.label}</span>
+          ),
+        )}
+      </div>
+    ))
+  }
+</nav>
