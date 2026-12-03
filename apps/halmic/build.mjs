@@ -119,6 +119,9 @@ const seddTile = (cls = '') => tile({ href: '/design/southeast-denver-dental/', 
 // Swipe Trades lives on its own subdomain too
 const TRADES = 'https://trades.halmic.com/';
 const tradesTile = (cls = '', attrs = '') => tile({ href: TRADES, cls: `tm ${cls}`, attrs, inner: `<span class="tbg"><img src="${COVERS.trades}" width="960" height="504" loading="lazy" decoding="async" alt=""></span>${tchip('Fantasy football', 'football')}${tcap({ title: 'Swipe Trades', cap: 'Swipe on fair trades for your Sleeper, ESPN or Yahoo league. Match when the other manager likes it too' })}` });
+// The Glizzy Index lives on its own subdomain too
+const GLIZZY = 'https://glizzy.halmic.com/';
+const glizzyTile = (cls = '', attrs = '') => tile({ href: GLIZZY, cls: `tm ${cls}`, attrs, inner: `<span class="tbg"><img src="${COVERS.glizzy}" width="960" height="504" loading="lazy" decoding="async" alt=""></span>${tchip('$1.50 hot dogs', 'tag')}${tcap({ title: 'The Glizzy Index', cap: 'AI company revenue, priced in Costco hot dogs' })}` });
 // MemeSports lives on its own subdomain: the title art links out, and so does the play tile
 const SPORTS = 'https://sports.halmic.com/';
 const sportsTile = (cls = '', attrs = '') => tile({ href: SPORTS, cls: `tm ${cls}`, attrs, inner: `<span class="tbg"><img src="${COVERS.sports}" width="960" height="504" loading="lazy" decoding="async" alt=""></span>${tchip('In the browser', 'game-controller')}${tcap({ title: 'MemeSports', cap: 'A silly native web port of remixed Wii Sports, multiplayer and portrait mode included with touch controls' })}` });
@@ -179,6 +182,7 @@ const TILES = {
   // a clip is inserted before the Twitch tile (app.js); the built stand-ins are what shows until /api/clips answers
   ...Object.fromEntries(clips.map(([title, game], i) => [`clip:${i}`, () => clipFallback(title, game, i)])),
   'trades:lead': (cls) => tradesTile(cls),
+  'glizzy:lead': (cls) => glizzyTile(cls),
   'mt:lead': (cls) => mtTile(cls),
   'mt:year': (cls) => yearTile({ year: mtYear, title: `${mt.title}, capstone and expo demo`, tone: 'tpaper', cls }),
   ...Object.fromEntries(gl.map((g) => [`game:${g.slug}`, (cls) => gtile(g, cls)])),
