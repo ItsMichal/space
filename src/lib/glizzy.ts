@@ -145,27 +145,54 @@ export function ranked(m: Metric) {
 
 // ---- filters: where a company is from, and how far along its funding is ----
 const EUROPE = new Set(['FR', 'GB', 'UK', 'DE', 'SE', 'NL', 'CH', 'NO', 'FI', 'ES', 'IT']);
-export const REGIONS = [
+export type RegionId = 'all' | 'us' | 'europe' | 'us-vs-europe' | 'china';
+export type StageId = 'all' | 'seed-to-series-c' | 'series-d-and-later' | 'public' | 'bought-or-sold';
+export const REGIONS: { id: RegionId; label: string }[] = [
   { id: 'all', label: 'Everywhere' },
   { id: 'us', label: 'US' },
-  { id: 'eu', label: 'Europe' },
-  { id: 'useu', label: 'US vs Europe' },
-  { id: 'cn', label: 'China' },
-] as const;
-export const region = (c: Company) => (c.country === 'US' ? 'us' : EUROPE.has(c.country) ? 'eu' : c.country === 'CN' ? 'cn' : 'other');
-export const STAGES = [
+  { id: 'europe', label: 'Europe' },
+  { id: 'us-vs-europe', label: 'US vs Europe' },
+  { id: 'china', label: 'China' },
+];
+export const region = (c: Company) => (c.country === 'US' ? 'us' : EUROPE.has(c.country) ? 'europe' : c.country === 'CN' ? 'china' : 'other');
+export const STAGES: { id: StageId; label: string }[] = [
   { id: 'all', label: 'Any stage' },
-  { id: 'early', label: 'Seed to Series C' },
-  { id: 'late', label: 'Series D and later' },
+  { id: 'seed-to-series-c', label: 'Seed to Series C' },
+  { id: 'series-d-and-later', label: 'Series D and later' },
   { id: 'public', label: 'Public' },
-  { id: 'exit', label: 'Bought or sold' },
-] as const;
-export function stage(c: Company): 'early' | 'late' | 'public' | 'exit' {
+  { id: 'bought-or-sold', label: 'Bought or sold' },
+];
+export function stage(c: Company): Exclude<StageId, 'all'> {
   const s = (c as Company & { stage?: string | null }).stage ?? '';
   if (/^IPO/i.test(s)) return 'public';
-  if (/acqui|combination|chapter 11/i.test(s)) return 'exit';
-  if (/seed|series [abc]\b|first external|bootstrapped/i.test(s)) return 'early';
-  return 'late';
+  if (/acqui|combination|chapter 11/i.test(s)) return 'bought-or-sold';
+  if (/seed|series [abc]\b|first external|bootstrapped/i.test(s)) return 'seed-to-series-c';
+  return 'series-d-and-later';
 }
 /** the names most people know; they get the bar chart */
 export const FAMOUS = ['openai', 'anthropic', 'xai', 'mistral', 'deepseek', 'perplexity', 'cursor', 'midjourney', 'hugging-face', 'cohere', 'elevenlabs', 'scale-ai'];
+
+/** whether a company is in a region/stage view */
+export const inView = (c: Company, r: RegionId, st: StageId) =>
+  (r === 'all' || region(c) === r || (r === 'us-vs-europe' && (region(c) === 'us' || region(c) === 'europe'))) && (st === 'all' || stage(c) === st);
+
+// ---- home views: measure x unit x region x stage, each its own page. Paths: /, /profit/, /in-combos/, /us-vs-europe/,
+// /valuation/in-days/china/public/ ... (defaults are left out). A view exists when at least one company has a figure in it.
+export type View = { m: MetricId; u: UnitId; r: RegionId; s: StageId };
+export const homePath = (v: View) => `/${suffix(v.m, v.u)}${v.r === 'all' ? '' : `${v.r}/`}${v.s === 'all' ? '' : `${v.s}/`}`;
+export const viewRows = (v: View) => ranked(metric(v.m)).rows.filter((x) => inView(x.c, v.r, v.s));
+export const views: View[] = combos.flatMap(({ m, u }) =>
+  REGIONS.flatMap((r) => STAGES.map((st) => ({ m, u, r: r.id, s: st.id }))).filter((v) => viewRows(v).length > 0),
+);
+const viewSet = new Set(views.map(homePath));
+export const viewExists = (v: View) => viewSet.has(homePath(v));
+export function parseView(path?: string): View {
+  const parts = (path ?? '').split('/').filter(Boolean);
+  const pick = <T extends string>(ids: readonly { id: T }[], d: T) => (ids.find((x) => parts.includes(x.id))?.id ?? d) as T;
+  const u = (parts.find((p) => p.startsWith('in-'))?.slice(3) ?? 'hot-dogs') as UnitId;
+  const m = (METRICS.find((x) => parts.includes(x.id))?.id ?? 'revenue') as MetricId;
+  return { m, u, r: pick(REGIONS, 'all'), s: pick(STAGES, 'all') };
+}
+/** card id for a home view: index, index.profit, index.combos.us-vs-europe.public */
+export const viewCard = (v: View) => [cardId('index', v.m, v.u), v.r === 'all' ? '' : v.r, v.s === 'all' ? '' : v.s].filter(Boolean).join('.');
+export const viewLabel = (v: View) => [v.r === 'all' ? '' : REGIONS.find((x) => x.id === v.r)!.label, v.s === 'all' ? '' : STAGES.find((x) => x.id === v.s)!.label].filter(Boolean).join(' · ');
