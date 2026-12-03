@@ -2,6 +2,7 @@ name: Deploy
 
 # Merges to main deploy the Workers whose files changed. Manual runs: Actions -> Deploy -> Run workflow.
 # Every Monday a scheduled run redeploys michal.ai alone, which refreshes its citation counts.
+# apps/glizzy is a git subtree of ItsMichal/hotdog-index (glizzy.halmic.com); sync it with `git subtree pull` (apps/glizzy/README.md).
 # ItsMichal/space-content dispatches this workflow (app=michal) when posts or media change on its main branch, and app=halmic when its halmic/ folder does.
 # Content comes from that repo through ./.github/actions/content when CONTENT_DEPLOY_KEY is set (apps/michal-ai/docs/content-repo.md).
 # The writing editor (write.michal.ai) is deployed from space-content, never from here.
@@ -18,7 +19,7 @@ on:
       app:
         description: App to deploy (ignores change detection; halmic ignores the DEPLOY_HALMIC gate, sports the DEPLOY_SPORTS gate; both = michal + halmic)
         type: choice
-        options: [michal, halmic, sports, both]
+        options: [michal, halmic, sports, glizzy, both]
         default: michal
 
 permissions:
@@ -49,6 +50,7 @@ jobs:
       michal: ${{ steps.final.outputs.michal }}
       halmic: ${{ steps.final.outputs.halmic }}
       sports: ${{ steps.final.outputs.sports }}
+      glizzy: ${{ steps.final.outputs.glizzy }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -78,6 +80,12 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/deploy.yml'
               - '.github/actions/**'
+            glizzy:
+              - 'apps/glizzy/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/deploy.yml'
+              - '.github/actions/**'
       - id: final
         env:
           EVENT: ${{ github.event_name }}
@@ -85,19 +93,22 @@ jobs:
           F_MICHAL: ${{ steps.f.outputs.michal }}
           F_HALMIC: ${{ steps.f.outputs.halmic }}
           F_SPORTS: ${{ steps.f.outputs.sports }}
+          F_GLIZZY: ${{ steps.f.outputs.glizzy }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            m=true; h=false; sp=false
+            m=true; h=false; sp=false; g=false
           elif [ "$EVENT" = "workflow_dispatch" ]; then
             [ "$APP" = "michal" ] || [ "$APP" = "both" ] && m=true || m=false
             [ "$APP" = "halmic" ] || [ "$APP" = "both" ] && h=true || h=false
             [ "$APP" = "sports" ] && sp=true || sp=false
+            [ "$APP" = "glizzy" ] && g=true || g=false
           else
-            m="$F_MICHAL"; h="$F_HALMIC"; sp="$F_SPORTS"
+            m="$F_MICHAL"; h="$F_HALMIC"; sp="$F_SPORTS"; g="$F_GLIZZY"
           fi
           echo "michal=$m" >> "$GITHUB_OUTPUT"
           echo "halmic=$h" >> "$GITHUB_OUTPUT"
           echo "sports=$sp" >> "$GITHUB_OUTPUT"
+          echo "glizzy=$g" >> "$GITHUB_OUTPUT"
 
   deploy-michal:
     needs: [preflight, changes]
@@ -222,3 +233,32 @@ jobs:
               *) echo "::error::$path answered HTTP $code without the cookie (want 401; 503 means SPORTS_PASSKEY is not set)"; exit 1 ;;
             esac
           done
+
+  deploy-glizzy:
+    # The Glizzy Index (glizzy.halmic.com): a static Astro site served as a static-assets Worker, halmic persona.
+    needs: [preflight, changes]
+    if: needs.preflight.outputs.has_token == 'true' && needs.changes.outputs.glizzy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://glizzy.halmic.com
+    concurrency:
+      group: deploy-glizzy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/checks
+      - name: Build (astro build + share cards) and deploy
+        run: npm run deploy:glizzy 2>&1 | tee deploy.log
+      - name: Deployed version
+        run: |
+          v=$(grep -oE 'Current Version ID: [0-9a-f-]+' deploy.log | tail -n1 | awk '{print $4}' || true)
+          echo "Deployed Worker version: ${v:-unknown}"
+          echo "glizzy deployed, Worker version \`${v:-unknown}\` from ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test
+        run: scripts/smoke.sh https://glizzy.halmic.com / /vs/openai/ /profit/ /og/index.png /share/openai.png /sitemap-index.xml /robots.txt

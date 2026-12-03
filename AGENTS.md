@@ -13,6 +13,7 @@ Two independent sites in one npm-workspaces monorepo (Node 22, one lockfile at t
 | `apps/michal-ai` | The owner's real-name portfolio. React Router 7 + Vite, prerendered to static HTML, served by a plain Cloudflare Worker. | michal.ai | `space` |
 | `apps/halmic` | A persona site. Zero-dependency static build plus one small Worker. | halmic.com | `halmic` |
 | `apps/sports` | Private playtest host for the browser game: one Worker plus an R2 bucket, behind a shared passkey. Files are uploaded from the owner's Mac, not built here. | sports.halmic.com | `halmic-sports` |
+| `apps/glizzy` | The Glizzy Index, a halmic persona project: AI company money counted in Costco hot dogs. Astro static site served as a static-assets Worker. A git subtree of `ItsMichal/hotdog-index` (see below). | glizzy.halmic.com | `halmic-glizzy` |
 | `packages/*` | Shared code: `motion`, `tokens`, `config`, `crosslinks`. | n/a | n/a |
 
 - The apps never import from each other. Shared code goes through `packages/*` only, and only code that carries no copy,
@@ -58,6 +59,13 @@ npm test -w @space/halmic   # worker unit tests, link/markup check, social-card 
   stop at an open PR and say so.
 - If Workers Builds is also connected to a Worker, every merge deploys twice. Disconnect it (owner action).
 - Rollback and the one-time Cloudflare/GitHub setup are in the root README.
+
+## apps/glizzy is a subtree
+
+`apps/glizzy` is a squashed git subtree of `ItsMichal/hotdog-index`; that repo is where the site is developed. Bring its
+changes in with `git subtree pull --prefix=apps/glizzy https://github.com/ItsMichal/hotdog-index <branch> --squash` on a
+branch here, then PR as usual (merging deploys it). Small fixes made here can go back with `git subtree push`. It follows
+the halmic identity rule; its deploy needs no extra secrets or variables.
 
 ## Commits and PRs
 
