@@ -1,7 +1,7 @@
 ---
 // The famous names as bars, with the Costco hot dog as a vertical line through all of them. Log scale when every value is
 // positive (revenue runs from 0.1 to 220 hot dogs); linear around zero when some are losses. HTML rows, no chart library.
-import { G, count, region, stage, type Company, type Unit } from '../lib/glizzy';
+import { G, count, type Company, type Unit } from '../lib/glizzy';
 
 interface Props {
   rows: { c: Company; d: { v: number } }[];
@@ -33,7 +33,7 @@ const label = line < 0.12 ? 'left:0' : line > 0.88 ? 'right:0' : `left:${pct(lin
       const left = neg ? Math.min(zero, at(d.v)) : 0;
       const width = neg ? Math.abs(at(d.v) - zero) : at(d.v);
       return (
-        <a href={href(c.slug)} class="bar-row group" data-r={region(c)} data-s={stage(c)}>
+        <a href={href(c.slug)} class="bar-row group">
           <span class="truncate text-[14px] font-[600] group-hover:underline">{c.name}</span>
           <span class="relative h-full">
             <span class:list={['absolute top-1/2 h-3.5 -translate-y-1/2 rounded-[3px]', d.v >= G ? 'bg-ink' : 'bg-low']} style={`left:${pct(left)};width:${pct(width)}`} />
@@ -56,8 +56,5 @@ const label = line < 0.12 ? 'left:0' : line > 0.88 ? 'right:0' : `left:${pct(lin
     gap: 10px;
     align-items: center;
     height: 30px;
-  }
-  .bar-row[hidden] {
-    display: none;
   }
 </style>

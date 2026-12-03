@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
-import { companies, combos, HOST, metric, unit, count, cardId, type Company, type MetricId, type UnitId } from '../src/lib/glizzy.ts';
+import { companies, combos, views, viewCard, viewLabel, HOST, metric, unit, count, cardId, type Company, type MetricId, type UnitId, type View } from '../src/lib/glizzy.ts';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
@@ -136,12 +136,18 @@ function shareCompany(c: Company, k: Combo) {
   );
 }
 
-const title = (k: Combo, size: number) => h('div', { flexDirection: 'column', fontSize: size, fontWeight: 700, letterSpacing: '-0.04em', lineHeight: 1 }, `${metric(k.m).label} in`, unit(k.u).label);
+const title = (k: View, size: number) =>
+  h(
+    'div',
+    { flexDirection: 'column' },
+    viewLabel(k) && h('div', { fontSize: size * 0.36, fontWeight: 600, color: C.muted, letterSpacing: '-0.015em', marginBottom: size * 0.25 }, viewLabel(k)),
+    h('div', { flexDirection: 'column', fontSize: size, fontWeight: 700, letterSpacing: '-0.04em', lineHeight: 1 }, `${metric(k.m).label} in`, unit(k.u).label),
+  );
 
-function ogHome(k: Combo) {
+function ogHome(k: View) {
   return frame(1200, 630, 64, title(k, 84), h('div', { position: 'absolute', left: 64, bottom: 52 }, mark(24)), h('div', { position: 'absolute', right: 40, bottom: 0 }, img(380)));
 }
-function shareHome(k: Combo) {
+function shareHome(k: View) {
   return frame(1080, 1350, 88, title(k, 116), h('div', { position: 'absolute', left: 88, bottom: 72 }, mark(34)), h('div', { position: 'absolute', right: 40, bottom: 120 }, img(760)));
 }
 
@@ -157,14 +163,16 @@ async function icons() {
 }
 
 type Job = [string, () => Node, number, number];
-const jobs: Job[] = combos.flatMap((k): Job[] => [
-  [`og/${cardId('index', k.m, k.u)}.png`, () => ogHome(k), 1200, 630],
-  [`share/${cardId('index', k.m, k.u)}.png`, () => shareHome(k), 1080, 1350],
-  ...companies.flatMap((c): Job[] => [
+const jobs: Job[] = [
+  ...views.flatMap((k): Job[] => [
+    [`og/${viewCard(k)}.png`, () => ogHome(k), 1200, 630],
+    [`share/${viewCard(k)}.png`, () => shareHome(k), 1080, 1350],
+  ]),
+  ...combos.flatMap((k): Job[] => companies.flatMap((c): Job[] => [
     [`og/${cardId(c.slug, k.m, k.u)}.png`, () => ogCompany(c, k), 1200, 630],
     [`share/${cardId(c.slug, k.m, k.u)}.png`, () => shareCompany(c, k), 1080, 1350],
-  ]),
-]);
+  ])),
+];
 await icons();
 let total = 0;
 for (const [file, make, w, hgt] of jobs) total += await render(make(), w, hgt, path.join(dist, file));

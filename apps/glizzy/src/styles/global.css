@@ -86,10 +86,3 @@ body {
   opacity: 0.18;
 }
 
-/* flags show only in the US vs Europe view, where where-from is the point */
-.flag {
-  display: none;
-}
-:root[data-cmp='useu'] .flag {
-  display: inline;
-}
