@@ -29,11 +29,15 @@
     "notes": "Units are Costco's own figure (fiscal year Sept 2024-Aug 2025, reported in the Jan 2026 shareholder-meeting materials). Revenue = 245.1M x $1.50 = $367.65M (derived; Costco does not report food-court revenue; GlobalData's Neil Saunders cited ~$367.5M). The FY2026 count (year ended Aug 30, 2026) had not been published as of early Dec 2026; it normally appears with the January shareholder meeting. Price is still $1.50 as of late Nov 2026. A water option was added to the combo in April 2026, same price. Combo is sold at roughly break-even or a slight loss per most analyses."
   },
   "kalshi": {
-    "url": "",
-    "date": "",
-    "claim": "NOT FOUND. No Kalshi post, Kalshi News article or tweet claiming Costco's hot dog out-earns Mistral (or Europe's biggest AI company) could be located after many searches of news.kalshi.com, x.com/Kalshi and news coverage.",
-    "figures": "",
-    "notes": "Closest lead, unverified and not attributed to Kalshi: an AGI Hunt aggregator (agihunt.info, page returned 403) lists a Dec 3, 2026 post by an account 'arieljalali' headlined 'Costco's $1.50 hot dog combo nearly 2x the revenue of France's biggest AI company' (company and figures not visible). Related Kalshi items found: (1) X post Nov 16 2026 https://x.com/Kalshi/status/2122441579189461226 'BREAKING: Costco stock closes at record high, price of hotdog remains $1.50'; (2) Kalshi News 'The Costco hot dog hedge' https://news.kalshi.com/p/costco-hot-dog-hedge-price (price-increase market). For context: ~$368M hot dog revenue vs Mistral's estimated ~EUR100M (~$115M) 2025 revenue (FT said 'likely surpassed $100M') would be ~3x; vs Mistral's >$400M ARR (Feb 2026) the hot dog is smaller. A 'nearly 2x' claim would imply a Mistral figure of ~$185-200M, which matches no published number found."
+    "url": "https://x.com/Kalshi/status/2128273004022890826",
+    "date": "2026-12-02",
+    "claim": "BREAKING: Report emerges showing Costco's $1.50 hot dog combo produced nearly 2x the revenue of France's largest AI company last year",
+    "correction": "CORRECTION: Costco's $1.50 hot dog combo produced nearly 2x the revenue of Europe's largest AI company, not just France (Kalshi on X, Dec 3 2026, 08:37; quote-post of the original; URL not captured, seen in a screenshot)",
+    "company": "mistral",
+    "figures": "Mistral 2025 revenue $200M per Forbes (Apr 2026, company-reported, unaudited); $367.65M / $200M = 1.84x.",
+    "figuresSource": "https://forbes.com.br/forbes-tech/2026/04/como-a-francesa-mistral-construiu-um-imperio-de-ia-de-us-14-bi-por-nao-ser-americana/",
+    "mistral2025": 200000000,
+    "notes": "Kalshi named neither the report nor the company; Mistral is the only reading that fits (France's largest AI company). The check holds on 2025 revenue (1.84x, so 'nearly 2x'), but on Mistral's >$400M run-rate (Feb 2026) Mistral is already past the hot dog. 'Europe's largest' holds by valuation (~$24.4B); by run-rate ElevenLabs and Lovable (~$600M each) are larger."
   },
   "companies": [
     {
