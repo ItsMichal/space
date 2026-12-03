@@ -1,0 +1,46 @@
+---
+// Two rows of chips that hide the companies that don't match (by data-r / data-s on any element on the page). The hot dog
+// row has neither attribute, so it always stays. Kept in the URL as ?r=eu&s=early so a filtered view can be shared.
+import { REGIONS, STAGES } from '../lib/glizzy';
+const chip = 'h-8 shrink-0 cursor-pointer rounded-full bg-soft px-3 text-[13px] font-[600] text-ink aria-pressed:bg-ink aria-pressed:text-bg';
+---
+
+<div class="filters mt-6 flex flex-col gap-2" data-filters>
+  <div class="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Where">
+    {REGIONS.map((r, i) => <button type="button" class={chip} data-k="r" data-v={r.id} aria-pressed={i === 0 ? 'true' : 'false'}>{r.label}</button>)}
+  </div>
+  <div class="-mx-5 flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Funding stage">
+    {STAGES.map((s, i) => <button type="button" class={chip} data-k="s" data-v={s.id} aria-pressed={i === 0 ? 'true' : 'false'}>{s.label}</button>)}
+  </div>
+</div>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-filters]');
+  if (root) {
+    const q = new URLSearchParams(location.search);
+    const state: Record<string, string> = { r: q.get('r') ?? 'all', s: q.get('s') ?? 'all' };
+    const apply = () => {
+      root.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(state[b.dataset.k!] === b.dataset.v)));
+      document.documentElement.dataset.cmp = state.r === 'useu' ? 'useu' : '';
+      document.querySelectorAll<HTMLElement>('[data-r]').forEach((el) => {
+        const r = el.dataset.r!;
+        const okR = state.r === 'all' || r === state.r || (state.r === 'useu' && (r === 'us' || r === 'eu'));
+        const okS = state.s === 'all' || el.dataset.s === state.s;
+        const target = el.closest('li') ?? el;
+        target.hidden = !(okR && okS);
+      });
+      const empty = document.querySelector<HTMLElement>('[data-empty]');
+      if (empty) empty.hidden = [...document.querySelectorAll<HTMLElement>('li [data-r], li[data-r]')].some((el) => !(el.closest('li') ?? el).hidden);
+      const u = new URL(location.href);
+      for (const k of ['r', 's']) state[k] === 'all' ? u.searchParams.delete(k) : u.searchParams.set(k, state[k]);
+      history.replaceState(null, '', u);
+    };
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-k]');
+      if (!b) return;
+      state[b.dataset.k!] = b.dataset.v!;
+      apply();
+    });
+    apply();
+  }
+</script>

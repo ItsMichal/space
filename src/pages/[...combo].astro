@@ -2,7 +2,9 @@
 // The index: "AI <measure> in <hot dog unit>", one pre-rendered page per pair. / is revenue in Costco hot dogs.
 import Base from '../layouts/Base.astro';
 import Switch from '../components/Switch';
-import { G, SITE, metrics, UNITS_, metric, unit, suffix, combos, comboParam, parseCombo, cardId, ranked, count, usd, type MetricId, type UnitId } from '../lib/glizzy';
+import Bars from '../components/Bars.astro';
+import Filters from '../components/Filters.astro';
+import { G, SITE, metrics, UNITS_, metric, unit, suffix, combos, comboParam, parseCombo, cardId, ranked, count, usd, flag, region, stage, FAMOUS, type MetricId, type UnitId } from '../lib/glizzy';
 
 export function getStaticPaths() {
   return combos.map(({ m, u }) => ({ params: { combo: comboParam(m, u) } }));
@@ -35,6 +37,8 @@ const jsonld = {
 };
 const row = 'flex items-baseline justify-between gap-4 border-b border-line py-3 text-[clamp(19px,3.4vw,24px)] tracking-[-0.02em]';
 const href = (slug: string) => `/vs/${slug}/${suffix(m, u)}`;
+const famous = rows.filter((r) => FAMOUS.includes(r.c.slug));
+const name = (c: (typeof rows)[number]['c']) => `<span class="flag emoji">${flag(c.country)} </span>${c.name}`;
 ---
 
 <Base title={title} description={description} card={cardId('index', m, u)} alt={`The Glizzy Index: ${head}.`} jsonld={jsonld} unit={u}>
@@ -42,31 +46,40 @@ const href = (slug: string) => `/vs/${slug}/${suffix(m, u)}`;
     <Switch client:load {...opts} m={m} u={u} />
   </h1>
 
-  <ol class="mt-10 sm:mt-14">
+  <Filters />
+
+  {famous.length > 2 && (
+    <div class="mt-10">
+      <Bars rows={famous} U={U} href={href} />
+    </div>
+  )}
+
+  <ol class="mt-12 sm:mt-14">
     {
       above.map(({ c, d }) => (
-        <li>
+        <li data-r={region(c)} data-s={stage(c)}>
           <a href={href(c.slug)} class={`${row} font-[600] hover:[&>span:first-child]:underline`}>
-            <span class="truncate">{c.name}</span>
+            <span class="truncate" set:html={name(c)} />
             <span class="num shrink-0">{count(d.v, U)} <span class="emoji">🌭</span></span>
           </a>
         </li>
       ))
     }
-    <li class={`${row} py-6 font-[800]`}>
-      <span><span class="emoji">🌭</span> Costco hot dog</span>
+    <li class="flex items-baseline justify-between gap-4 border-y-2 border-ink py-4 my-[-1px] text-[clamp(19px,3.4vw,24px)] tracking-[-0.02em] font-[800]">
+      <span><span class="emoji">🌭</span> Costco hot dog index</span>
       <span class="num">{count(G, U)} <span class="emoji">🌭</span></span>
     </li>
     {
       below.map(({ c, d }) => (
-        <li>
+        <li data-r={region(c)} data-s={stage(c)}>
           <a href={href(c.slug)} class={`${row} font-[500] text-muted hover:text-ink`}>
-            <span class="truncate">{c.name}</span>
+            <span class="truncate" set:html={name(c)} />
             <span class="num shrink-0">{count(d.v, U)} <span class="emoji opacity-60">🌭</span></span>
           </a>
         </li>
       ))
     }
   </ol>
+  <p class="mt-6 text-[15px] text-muted" data-empty hidden>Nobody here.</p>
   {missing > 0 && <p class="mt-6 text-[15px] text-muted">{missing} more don't say.</p>}
 </Base>

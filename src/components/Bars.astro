@@ -1,0 +1,63 @@
+---
+// The famous names as bars, with the Costco hot dog as a vertical line through all of them. Log scale when every value is
+// positive (revenue runs from 0.1 to 220 hot dogs); linear around zero when some are losses. HTML rows, no chart library.
+import { G, count, region, stage, type Company, type Unit } from '../lib/glizzy';
+
+interface Props {
+  rows: { c: Company; d: { v: number } }[];
+  U: Unit;
+  href: (slug: string) => string;
+}
+const { rows, U, href } = Astro.props;
+const vals = [...rows.map((r) => r.d.v), G];
+const neg = vals.some((v) => v < 0);
+const pos = vals.filter((v) => v > 0);
+const lo = neg ? Math.min(...vals) : 10 ** Math.floor(Math.log10(Math.min(...pos) * 0.9));
+const hi = Math.max(...vals) * (neg ? 1 : 1.15);
+const at = (v: number) =>
+  neg ? (v - lo) / (hi - lo) : v <= 0 ? 0 : (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo));
+const zero = neg ? at(0) : 0;
+const line = at(G);
+const pct = (f: number) => `${(Math.max(0, Math.min(1, f)) * 100).toFixed(2)}%`;
+const label = line < 0.12 ? 'left:0' : line > 0.88 ? 'right:0' : `left:${pct(line)};transform:translateX(-50%)`;
+---
+
+<figure class="bars" aria-label={`Bar chart: ${rows.map((r) => `${r.c.name} ${count(r.d.v, U)}`).join(', ')}; the Costco hot dog is ${count(G, U)}.`}>
+  <div class="bar-row" aria-hidden="true">
+    <span></span>
+    <span class="relative h-6 text-[12px] font-[650] whitespace-nowrap"><span class="absolute bottom-1" style={label}><span class="emoji">🌭</span> Costco hot dog</span></span>
+    <span></span>
+  </div>
+  {
+    rows.map(({ c, d }) => {
+      const left = neg ? Math.min(zero, at(d.v)) : 0;
+      const width = neg ? Math.abs(at(d.v) - zero) : at(d.v);
+      return (
+        <a href={href(c.slug)} class="bar-row group" data-r={region(c)} data-s={stage(c)}>
+          <span class="truncate text-[14px] font-[600] group-hover:underline">{c.name}</span>
+          <span class="relative h-full">
+            <span class:list={['absolute top-1/2 h-3.5 -translate-y-1/2 rounded-[3px]', d.v >= G ? 'bg-ink' : 'bg-low']} style={`left:${pct(left)};width:${pct(width)}`} />
+            <span class="absolute inset-y-0 w-px bg-ink/70" style={`left:${pct(line)}`} />
+          </span>
+          <span class="num text-right text-[13px] font-[600]">{count(d.v, U)}</span>
+        </a>
+      );
+    })
+  }
+</figure>
+
+<style>
+  .bars {
+    display: grid;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 3.4rem;
+    gap: 10px;
+    align-items: center;
+    height: 30px;
+  }
+  .bar-row[hidden] {
+    display: none;
+  }
+</style>
