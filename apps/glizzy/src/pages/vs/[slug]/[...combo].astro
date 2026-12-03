@@ -4,7 +4,7 @@ import Base from '../../../layouts/Base.astro';
 import Dogs from '../../../components/Dogs.astro';
 import Share from '../../../components/Share';
 import Switch from '../../../components/Switch';
-import { companies, G, SITE, HOTDOG, metrics, UNITS_, metric, unit, suffix, combos, comboParam, parseCombo, cardId, ranked, count, usd, month, type Company, type MetricId, type UnitId } from '../../../lib/glizzy';
+import { KALSHI, companies, G, SITE, HOTDOG, metrics, UNITS_, metric, unit, suffix, combos, comboParam, parseCombo, cardId, ranked, count, usd, month, type Company, type MetricId, type UnitId } from '../../../lib/glizzy';
 
 export function getStaticPaths() {
   return companies.flatMap((c) => combos.map(({ m, u }) => ({ params: { slug: c.slug, combo: comboParam(m, u) }, props: { c } })));
@@ -41,6 +41,8 @@ const jsonld = {
   about: { '@type': 'Organization', name: c.name },
 };
 const link = (href: string | null | undefined, text: string) => (href ? `<a class="underline" href="${href}" rel="nofollow noopener">${text}</a>` : text);
+// Kalshi's viral claim was about this company: check it against what we show
+const kalshi = m === 'revenue' && c.slug === KALSHI.company ? { x: (G / KALSHI.mistral2025).toFixed(2), last: usd(KALSHI.mistral2025) } : null;
 const go = (x: Company) => `/vs/${x.slug}/${suffix(m, u)}`;
 ---
 
@@ -55,6 +57,13 @@ const go = (x: Company) => `/vs/${x.slug}/${suffix(m, u)}`;
   <p class="mt-4 text-[15px] text-muted">
     {d ? <>{money(d.v)} ÷ {per}{U.id !== 'combos' && <>, {U.each}</>}</> : <>{c.name} hasn't published its {M.noun}.</>}
   </p>
+  {
+    kalshi && (
+      <p class="mt-3 max-w-[34rem] text-[15px] text-muted">
+        <a class="underline" href={KALSHI.url} rel="nofollow noopener">Kalshi</a> says the hot dog made nearly 2× {c.name} last year. On 2025 revenue (<a class="underline" href={KALSHI.figuresSource} rel="nofollow noopener">{kalshi.last}</a>) it's {kalshi.x}×. On today's run-rate, {c.name} is ahead.
+      </p>
+    )
+  }
 
   {
     U.grid && n != null && (
