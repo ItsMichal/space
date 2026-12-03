@@ -1,0 +1,34 @@
+---
+// A pile of q hot dogs, cols to a row, every one drawn (the last cut to its fraction). The parent sets --s, the size of one
+// dog. Drawn as two tiled backgrounds (full rows, then the remainder) so 4,000 dogs cost two elements, not 4,000.
+interface Props {
+  q: number;
+  cols: number;
+  ghost?: boolean;
+}
+const { q, cols, ghost = false } = Astro.props;
+const a = Math.abs(q);
+const rows = Math.floor(a / cols);
+const rest = a - rows * cols;
+---
+
+<span class:list={['pile', ghost && 'ghost']} aria-hidden="true">
+  {rows > 0 && <span class="tile" style={`width:calc(var(--s) * ${cols});height:calc(var(--s) * ${rows})`} />}
+  {rest > 0 && <span class="tile" style={`width:max(2px, calc(var(--s) * ${rest.toFixed(3)}));height:var(--s)`} />}
+</span>
+
+<style>
+  .pile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .tile {
+    display: block;
+    background: url(/dog.svg) 0 0 / var(--s) var(--s) repeat;
+  }
+  .ghost {
+    filter: grayscale(1);
+    opacity: 0.25;
+  }
+</style>

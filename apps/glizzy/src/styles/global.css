@@ -65,24 +65,3 @@ body {
   outline-offset: 3px;
   border-radius: 4px;
 }
-
-/* the hot dog count: one emoji per year of Costco hot dog sales, the last one cut to the fraction */
-.dogs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.1em;
-  line-height: 1;
-}
-.dog {
-  display: inline-block;
-  width: 1.2em;
-  height: 1.2em;
-  overflow: hidden;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-.dog.ghost {
-  filter: grayscale(1);
-  opacity: 0.18;
-}
-
