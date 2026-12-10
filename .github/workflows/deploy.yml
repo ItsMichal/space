@@ -19,7 +19,7 @@ on:
       app:
         description: App to deploy (ignores change detection; halmic ignores the DEPLOY_HALMIC gate, sports the DEPLOY_SPORTS gate; both = michal + halmic)
         type: choice
-        options: [michal, halmic, sports, glizzy, both]
+        options: [michal, halmic, sports, glizzy, aincrad, both]
         default: michal
 
 permissions:
@@ -51,6 +51,7 @@ jobs:
       halmic: ${{ steps.final.outputs.halmic }}
       sports: ${{ steps.final.outputs.sports }}
       glizzy: ${{ steps.final.outputs.glizzy }}
+      aincrad: ${{ steps.final.outputs.aincrad }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -86,6 +87,12 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/deploy.yml'
               - '.github/actions/**'
+            aincrad:
+              - 'apps/aincrad/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/deploy.yml'
+              - '.github/actions/**'
       - id: final
         env:
           EVENT: ${{ github.event_name }}
@@ -94,21 +101,24 @@ jobs:
           F_HALMIC: ${{ steps.f.outputs.halmic }}
           F_SPORTS: ${{ steps.f.outputs.sports }}
           F_GLIZZY: ${{ steps.f.outputs.glizzy }}
+          F_AINCRAD: ${{ steps.f.outputs.aincrad }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            m=true; h=false; sp=false; g=false
+            m=true; h=false; sp=false; g=false; a=false
           elif [ "$EVENT" = "workflow_dispatch" ]; then
             [ "$APP" = "michal" ] || [ "$APP" = "both" ] && m=true || m=false
             [ "$APP" = "halmic" ] || [ "$APP" = "both" ] && h=true || h=false
             [ "$APP" = "sports" ] && sp=true || sp=false
             [ "$APP" = "glizzy" ] && g=true || g=false
+            [ "$APP" = "aincrad" ] && a=true || a=false
           else
-            m="$F_MICHAL"; h="$F_HALMIC"; sp="$F_SPORTS"; g="$F_GLIZZY"
+            m="$F_MICHAL"; h="$F_HALMIC"; sp="$F_SPORTS"; g="$F_GLIZZY"; a="$F_AINCRAD"
           fi
           echo "michal=$m" >> "$GITHUB_OUTPUT"
           echo "halmic=$h" >> "$GITHUB_OUTPUT"
           echo "sports=$sp" >> "$GITHUB_OUTPUT"
           echo "glizzy=$g" >> "$GITHUB_OUTPUT"
+          echo "aincrad=$a" >> "$GITHUB_OUTPUT"
 
   deploy-michal:
     needs: [preflight, changes]
@@ -262,3 +272,51 @@ jobs:
           echo "glizzy deployed, Worker version \`${v:-unknown}\` from ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke test
         run: scripts/smoke.sh https://glizzy.halmic.com / /vs/openai/ /profit/ /og/index.png /share/openai.png /sitemap-index.xml /robots.txt
+
+  deploy-aincrad:
+    # Private interview trainer (aincrad.michal.ai). Static SPA + API in one Worker with D1; the database is provisioned
+    # by wrangler on first deploy and migrated by the Worker itself. Secrets are set outside CI (apps/aincrad/README.md).
+    needs: [preflight, changes]
+    if: needs.preflight.outputs.has_token == 'true' && needs.changes.outputs.aincrad == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://aincrad.michal.ai
+    concurrency:
+      group: deploy-aincrad
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/checks
+      - name: Build and deploy
+        run: npm run deploy:aincrad 2>&1 | tee deploy.log
+      - name: Deployed version
+        run: |
+          v=$(grep -oE 'Current Version ID: [0-9a-f-]+' deploy.log | tail -n1 | awk '{print $4}' || true)
+          echo "Deployed Worker version: ${v:-unknown}"
+          echo "aincrad deployed, Worker version \`${v:-unknown}\` from ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test (closed to the world - Access login redirect, or the Worker's own 403 without a valid Access token)
+        run: |
+          base=https://aincrad.michal.ai
+          for path in / /api/settings /api/export /index.html; do
+            code=""
+            for i in 1 2 3 4 5 6; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$base$path" || echo 000)
+              [ "$code" != "000" ] && [ "$code" != "522" ] && [ "$code" != "530" ] && break
+              sleep 10
+            done
+            case "$code" in
+              302|303|401|403) echo "ok   $path is closed (HTTP $code)" ;;
+              *) echo "::error::$path answered HTTP $code without auth (want 302 to Access or 403)"; exit 1 ;;
+            esac
+          done
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Cf-Access-Jwt-Assertion: forged.token.here' "$base/api/settings" || echo 000)
+          case "$code" in
+            302|303|401|403) echo "ok   a forged token is refused (HTTP $code)" ;;
+            *) echo "::error::a forged Access token got HTTP $code"; exit 1 ;;
+          esac

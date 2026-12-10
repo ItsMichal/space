@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
+# Lets localhost skip the Access check. The Worker ignores it on any other hostname.
+DEV_BYPASS_ACCESS=1
+# Optional locally; set it yourself, never paste it into chat.
+# ANTHROPIC_API_KEY=
