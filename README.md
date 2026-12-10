@@ -59,6 +59,7 @@ apps/
   michal-ai/   the portfolio, Worker `space`, https://michal.ai
   halmic/      halmic.com, Worker `halmic` (see apps/halmic/README.md)
   sports/      a private, passkey-gated host for a browser game build, Worker `halmic-sports` (see apps/sports/README.md)
+  aincrad/     a private interview trainer behind Cloudflare Access, Worker `aincrad`, https://aincrad.michal.ai (see apps/aincrad/README.md)
 packages/
   motion/      @space/motion       spring, stroke and petal-physics toolkit (TypeScript source)
   tokens/      @space/tokens       design-token structure and the tokens.json to CSS generator (each app keeps its own values)

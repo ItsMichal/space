@@ -1,0 +1,538 @@
+// Aincrad Worker: serves the built SPA from ./dist and the /api routes, all behind Cloudflare Access.
+// Every request (assets included, run_worker_first) must carry a valid Access JWT for the owner email, or it gets a 403.
+import Anthropic from '@anthropic-ai/sdk'
+import { tokenFrom, verifyAccessJwt } from './auth.js'
+import { applySkill, applySrs, floorsFor, isCold } from './progress.js'
+import { effortFor, isGrade, markerFilter, parseGrade, systemFor } from './prompts.js'
+import { migrate } from './sql.js'
+import schemaSql from '../migrations/0001_schema.sql'
+import seedSql from '../migrations/0002_seed.sql'
+
+export interface Env {
+  DB: D1Database
+  ASSETS: Fetcher
+  ANTHROPIC_API_KEY?: string
+  OWNER_EMAIL?: string
+  ACCESS_TEAM_DOMAIN?: string
+  ACCESS_AUD?: string
+  DEV_BYPASS_ACCESS?: string
+}
+
+const MIGRATIONS = [
+  { name: '0001_schema.sql', sql: schemaSql },
+  { name: '0002_seed.sql', sql: seedSql },
+]
+
+export const MODELS = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' } as const
+const MODEL_IDS = new Set<string>(Object.values(MODELS))
+const PLANT_RATE = 0.35
+const MAX_PLANTS = 2
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...SECURITY_HEADERS } })
+const fail = (status: number, error: string) => json({ error }, status)
+const now = () => new Date().toISOString()
+const parse = (s: unknown, fallback: any) => {
+  try {
+    return typeof s === 'string' ? JSON.parse(s) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+let migrated: Promise<unknown> | null = null
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url)
+    const local = (url.hostname === 'localhost' || url.hostname === '127.0.0.1') && env.DEV_BYPASS_ACCESS === '1'
+    if (!local) {
+      const result = await verifyAccessJwt(tokenFrom(request), {
+        team: env.ACCESS_TEAM_DOMAIN ?? '',
+        aud: env.ACCESS_AUD ?? '',
+        email: env.OWNER_EMAIL ?? '',
+      })
+      if (!result.ok) return new Response('Forbidden', { status: 403, headers: { 'Content-Type': 'text/plain', ...SECURITY_HEADERS } })
+    }
+
+    if (!url.pathname.startsWith('/api/')) {
+      const res = await env.ASSETS.fetch(request)
+      const out = new Response(res.body, res)
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (k !== 'Cache-Control') out.headers.set(k, v)
+      return out
+    }
+
+    try {
+      migrated ??= migrate(env.DB, MIGRATIONS).catch((e) => {
+        migrated = null
+        throw e
+      })
+      await migrated
+      return await route(request, url, env, ctx)
+    } catch (e: any) {
+      console.error('api error', e?.message)
+      return fail(500, e?.message || 'server error')
+    }
+  },
+} satisfies ExportedHandler<Env>
+
+// ---------------------------------------------------------------- routing
+
+async function route(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const m = request.method
+  const parts = url.pathname.split('/').filter(Boolean).slice(1) // drop "api"
+  const [a, b, c] = parts
+  const body = async () => (m === 'GET' || m === 'DELETE' ? {} : ((await request.json().catch(() => ({}))) as any))
+
+  if (a === 'state' && m === 'GET') return json(await state(env))
+  if (a === 'settings') {
+    if (m === 'GET') return json(await settings(env))
+    if (m === 'PUT') return json(await putSettings(env, await body()))
+  }
+  if (a === 'skills' && b && m === 'PUT') return json(await rateSkill(env, b, await body()))
+  if (a === 'problems') {
+    if (!b && m === 'GET') return json(await listProblems(env, url.searchParams))
+    if (!b && m === 'POST') return json(await saveProblem(env, null, await body()))
+    if (b && m === 'GET') return json(await getProblem(env, b))
+    if (b && m === 'PUT') return json(await saveProblem(env, b, await body()))
+  }
+  if (a === 'companies') {
+    if (!b) return json(await listCompanies(env))
+    return json(await getCompany(env, b))
+  }
+  if (a === 't' && b && TABLES[b]) {
+    if (!c && m === 'GET') return json(await listRows(env, b))
+    if (!c && m === 'POST') return json(await saveRow(env, b, null, await body()))
+    if (c && m === 'PUT') return json(await saveRow(env, b, c, await body()))
+    if (c && m === 'DELETE') return json(await deleteRow(env, b, c))
+  }
+  if (a === 'attempts') {
+    if (!b && m === 'GET') return json(await listAttempts(env, url.searchParams))
+    if (!b && m === 'POST') return json(await startAttempt(env, await body()))
+    if (b && !c && m === 'GET') return json(await getAttempt(env, Number(b)))
+    if (b && !c && m === 'PUT') return json(await updateAttempt(env, Number(b), await body()))
+    if (b && c === 'finish' && m === 'POST') return json(await selfFinish(env, Number(b), await body()))
+  }
+  if (a === 'ai') {
+    if (!b && m === 'POST') return ai(env, ctx, await body())
+    if (b === 'log' && m === 'GET') return json(await aiLog(env, Number(url.searchParams.get('attempt'))))
+  }
+  if (a === 'export' && m === 'GET') return exportAll(env)
+  return fail(404, 'not found')
+}
+
+// ---------------------------------------------------------------- settings, skills, state
+
+async function settings(env: Env): Promise<{ model: string; models: typeof MODELS; aiConfigured: boolean; [k: string]: unknown }> {
+  const { results } = await env.DB.prepare('SELECT key, value FROM settings').all()
+  const s: Record<string, string> = { model: MODELS.sonnet }
+  for (const r of results) s[String(r.key)] = String(r.value)
+  return { ...s, model: s.model, models: MODELS, aiConfigured: Boolean(env.ANTHROPIC_API_KEY) }
+}
+
+async function putSettings(env: Env, b: any) {
+  const allowed: Record<string, (v: string) => boolean> = { model: (v) => MODEL_IDS.has(v), name: () => true }
+  const stmts = Object.entries(b)
+    .filter(([k, v]) => allowed[k]?.(String(v)))
+    .map(([k, v]) => env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, String(v)))
+  if (stmts.length) await env.DB.batch(stmts)
+  return settings(env)
+}
+
+async function rateSkill(env: Env, id: string, b: any) {
+  const level = Math.max(0, Math.min(5, Math.round(Number(b.level))))
+  if (!Number.isFinite(level)) throw new Error('level must be 0-5')
+  // Self-rating sets the starting point; it never counts as a pass.
+  await env.DB.prepare('UPDATE skills SET level = ?, self_rated = 1, passes = 0, cold_passes = 0 WHERE id = ?').bind(level, id).run()
+  return env.DB.prepare('SELECT * FROM skills WHERE id = ?').bind(id).first()
+}
+
+const MODE_FOR_KIND: Record<string, string> = { coding: 'classic', debug: 'debug', design: 'design', behavioral: 'behavioral' }
+
+async function state(env: Env) {
+  const t = now()
+  const [skills, passes, due, fresh, recent, upcoming, pipeline] = await Promise.all([
+    env.DB.prepare('SELECT * FROM skills ORDER BY sort').all(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM attempts WHERE result = 'pass' AND mode != 'tutor'").first<{ n: number }>(),
+    env.DB.prepare(
+      'SELECT s.problem_id, s.due_at, s.lapses, p.title, p.kind, p.skill, p.company FROM srs s JOIN problems p ON p.id = s.problem_id WHERE s.due_at <= ? ORDER BY s.due_at LIMIT 20',
+    )
+      .bind(t)
+      .all(),
+    env.DB.prepare('SELECT id, title, kind, skill, company, difficulty FROM problems WHERE id NOT IN (SELECT problem_id FROM srs) ORDER BY company, id').all(),
+    env.DB.prepare('SELECT a.id, a.mode, a.problem_id, a.result, a.started_at, a.finished_at, p.title FROM attempts a LEFT JOIN problems p ON p.id = a.problem_id ORDER BY a.id DESC LIMIT 8').all(),
+    env.DB.prepare('SELECT * FROM interviews WHERE at >= ? ORDER BY at LIMIT 5').bind(t.slice(0, 10)).all(),
+    env.DB.prepare("SELECT id, company, role, stage, next_action, due_date FROM pipeline WHERE stage NOT IN ('rejected', 'closed', 'withdrawn') ORDER BY due_date IS NULL, due_date LIMIT 8").all(),
+  ])
+  const sk = skills.results as any[]
+  const floors = floorsFor(passes?.n ?? 0, sk.map((s) => Number(s.level)))
+
+  // Queue: overdue reviews first, then a new problem for each of the weakest skills.
+  const queue: any[] = due.results.map((r: any) => ({ ...r, mode: MODE_FOR_KIND[r.kind], reason: r.lapses ? 'review (lapsed before)' : 'review due' }))
+  const weakest = [...sk].sort((x, y) => x.level - y.level || String(x.due_at ?? '').localeCompare(String(y.due_at ?? '')))
+  const used = new Set(queue.map((q) => q.problem_id))
+  for (const s of weakest) {
+    if (queue.length >= 8) break
+    const skillIds = s.id === 'coding-cold' ? ['dsa'] : s.id === 'ai-coding' ? ['dsa'] : [s.id]
+    const p: any = fresh.results.find((r: any) => skillIds.includes(r.skill) && !used.has(r.id))
+    if (!p) continue
+    used.add(p.id)
+    const mode = s.id === 'ai-coding' ? 'ai' : MODE_FOR_KIND[p.kind]
+    queue.push({ problem_id: p.id, title: p.title, kind: p.kind, company: p.company, mode, reason: `new: ${s.name} is at level ${s.level}` })
+  }
+  return { skills: sk, floors, queue, recent: recent.results, upcoming: upcoming.results, pipeline: pipeline.results, settings: await settings(env) }
+}
+
+// ---------------------------------------------------------------- problems and companies
+
+const rowProblem = (r: any) => (r ? { ...r, patterns: parse(r.patterns, []), data: parse(r.data, {}) } : null)
+
+async function listProblems(env: Env, q: URLSearchParams) {
+  const where: string[] = []
+  const args: string[] = []
+  for (const k of ['kind', 'company', 'skill']) {
+    const v = q.get(k)
+    if (v) {
+      where.push(`p.${k} = ? COLLATE NOCASE`)
+      args.push(v)
+    }
+  }
+  const sql = `SELECT p.id, p.kind, p.skill, p.title, p.url, p.company, p.level, p.round, p.reported, p.source, p.patterns, p.difficulty, p.confidence, p.summary, p.origin,
+    s.due_at, s.reps, s.last_result FROM problems p LEFT JOIN srs s ON s.problem_id = p.id ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.kind, p.company, p.title`
+  const { results } = await env.DB.prepare(sql).bind(...args).all()
+  return results.map((r: any) => ({ ...r, patterns: parse(r.patterns, []) }))
+}
+
+/** Full problem for the client. The debug answer key stays on the server until the attempt is graded. */
+async function getProblem(env: Env, id: string, withKey = false) {
+  const p: any = rowProblem(await env.DB.prepare('SELECT * FROM problems WHERE id = ?').bind(id).first())
+  if (!p) throw new Error('no such problem')
+  if (!withKey && p.data?.answer) delete p.data.answer
+  return p
+}
+
+async function saveProblem(env: Env, id: string | null, b: any) {
+  const kinds = ['coding', 'design', 'behavioral', 'debug']
+  if (!kinds.includes(b.kind)) throw new Error(`kind must be one of ${kinds.join(', ')}`)
+  if (!b.title) throw new Error('title is required')
+  const pid = id || b.id || `custom-${crypto.randomUUID().slice(0, 8)}`
+  const skill = b.skill || { coding: 'dsa', design: 'sd-backend', behavioral: 'behavioral', debug: 'comprehension' }[b.kind as string]
+  const cols = { id: pid, kind: b.kind, skill, title: b.title, url: b.url ?? null, company: b.company ?? null, level: b.level ?? null, round: b.round ?? null,
+    reported: b.reported ?? null, source: b.source ?? null, patterns: JSON.stringify(b.patterns ?? []), difficulty: b.difficulty ?? null,
+    confidence: b.confidence ?? 'custom', summary: b.summary ?? '', data: JSON.stringify(b.data ?? {}), origin: 'custom' }
+  const keys = Object.keys(cols)
+  await env.DB.prepare(
+    `INSERT INTO problems (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')}) ON CONFLICT(id) DO UPDATE SET ${keys.filter((k) => k !== 'id').map((k) => `${k} = excluded.${k}`).join(', ')}`,
+  )
+    .bind(...Object.values(cols))
+    .run()
+  return getProblem(env, pid)
+}
+
+async function listCompanies(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.name, c.careers,
+      (SELECT COUNT(*) FROM problems p WHERE p.company = c.name COLLATE NOCASE) AS problems,
+      (SELECT MAX(total) FROM comp WHERE comp.company = c.name COLLATE NOCASE) AS top_total,
+      (SELECT COUNT(*) FROM pipeline WHERE pipeline.company = c.name COLLATE NOCASE) AS leads
+     FROM companies c ORDER BY c.name`,
+  ).all()
+  return results
+}
+
+async function getCompany(env: Env, id: string) {
+  const c: any = await env.DB.prepare('SELECT * FROM companies WHERE id = ?').bind(id).first()
+  if (!c) throw new Error('no such company')
+  const name = c.name
+  const [problems, comp, pipeline, interviews, contacts] = await Promise.all([
+    listProblems(env, new URLSearchParams({ company: name })),
+    env.DB.prepare('SELECT * FROM comp WHERE company = ? COLLATE NOCASE ORDER BY total DESC').bind(name).all(),
+    env.DB.prepare('SELECT * FROM pipeline WHERE company = ? COLLATE NOCASE ORDER BY updated_at DESC').bind(name).all(),
+    env.DB.prepare('SELECT * FROM interviews WHERE company = ? COLLATE NOCASE ORDER BY at').bind(name).all(),
+    env.DB.prepare('SELECT * FROM contacts WHERE company = ? COLLATE NOCASE ORDER BY name').bind(name).all(),
+  ])
+  return { ...c, drills: parse(c.drills, []), problems, comp: comp.results, pipeline: pipeline.results, interviews: interviews.results, contacts: contacts.results }
+}
+
+// ---------------------------------------------------------------- generic tables (job hub, stories)
+
+type TableDef = { cols: string[]; textId?: boolean; stamp?: boolean; order: string }
+const TABLES: Record<string, TableDef> = {
+  pipeline: { cols: ['company', 'role', 'level', 'location', 'recruiter', 'stage', 'comp_range', 'fit', 'odds_target', 'next_action', 'due_date', 'notes'], stamp: true, order: 'updated_at DESC' },
+  contacts: { cols: ['name', 'company', 'role', 'kind', 'channel', 'last_contact', 'next_step', 'notes'], stamp: true, order: 'name' },
+  interviews: { cols: ['company', 'pipeline_id', 'round', 'at', 'format', 'notes'], stamp: true, order: 'at' },
+  stories: { cols: ['title', 'situation', 'task', 'action', 'result', 'tags', 'score'], stamp: true, order: 'updated_at DESC' },
+  comp: { cols: ['company', 'level', 'total', 'base', 'stock', 'bonus', 'source', 'as_of', 'notes'], textId: true, order: 'company, total DESC' },
+  companies: { cols: ['name', 'careers', 'notes'], textId: true, order: 'name' },
+}
+
+async function listRows(env: Env, table: string) {
+  const { results } = await env.DB.prepare(`SELECT * FROM ${table} ORDER BY ${TABLES[table].order}`).all()
+  return results
+}
+
+async function saveRow(env: Env, table: string, id: string | null, b: any) {
+  const def = TABLES[table]
+  const vals: Record<string, unknown> = {}
+  for (const c of def.cols) if (c in b) vals[c] = b[c] === '' && /^(fit|odds_target|total|base|stock|bonus|pipeline_id)$/.test(c) ? null : b[c]
+  if (def.stamp) vals.updated_at = now()
+  if (id) {
+    const keys = Object.keys(vals)
+    if (!keys.length) throw new Error('nothing to update')
+    await env.DB.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(vals), id).run()
+    return env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first()
+  }
+  if (def.textId) vals.id = b.id || crypto.randomUUID()
+  const keys = Object.keys(vals)
+  const r = await env.DB.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')}) RETURNING *`).bind(...Object.values(vals)).first()
+  return r
+}
+
+async function deleteRow(env: Env, table: string, id: string) {
+  await env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run()
+  return { ok: true }
+}
+
+// ---------------------------------------------------------------- attempts and progression
+
+const MODES = ['tutor', 'classic', 'ai', 'debug', 'design', 'behavioral']
+const SKILLS_FOR_MODE = (mode: string, problemSkill: string | null): string[] =>
+  ({ classic: ['dsa', 'coding-cold'], ai: ['ai-coding'], debug: ['comprehension'], design: [problemSkill || 'sd-backend'], behavioral: ['behavioral'] })[mode] ?? []
+
+async function listAttempts(env: Env, q: URLSearchParams) {
+  const pid = q.get('problem')
+  const stmt = pid
+    ? env.DB.prepare('SELECT id, mode, problem_id, started_at, finished_at, result, score, model FROM attempts WHERE problem_id = ? ORDER BY id DESC').bind(pid)
+    : env.DB.prepare('SELECT a.id, a.mode, a.problem_id, a.started_at, a.finished_at, a.result, a.score, a.model, p.title FROM attempts a LEFT JOIN problems p ON p.id = a.problem_id ORDER BY a.id DESC LIMIT 100')
+  const { results } = await stmt.all()
+  return results.map((r: any) => ({ ...r, score: parse(r.score, null) }))
+}
+
+async function startAttempt(env: Env, b: any) {
+  if (!MODES.includes(b.mode)) throw new Error('bad mode')
+  let skill: string | null = null
+  if (b.problem_id) skill = ((await env.DB.prepare('SELECT skill FROM problems WHERE id = ?').bind(b.problem_id).first()) as any)?.skill ?? null
+  const model = MODEL_IDS.has(b.model) ? b.model : (await settings(env)).model
+  const r: any = await env.DB.prepare('INSERT INTO attempts (mode, problem_id, skill, started_at, model, language) VALUES (?, ?, ?, ?, ?, ?) RETURNING *')
+    .bind(b.mode, b.problem_id ?? null, skill, now(), model, b.language ?? null)
+    .first()
+  return r
+}
+
+async function getAttempt(env: Env, id: number) {
+  const r: any = await env.DB.prepare('SELECT * FROM attempts WHERE id = ?').bind(id).first()
+  if (!r) throw new Error('no such attempt')
+  return { ...r, log: parse(r.log, []), tests: parse(r.tests, null), score: parse(r.score, null) }
+}
+
+async function updateAttempt(env: Env, id: number, b: any) {
+  const a = await getAttempt(env, id)
+  if (a.finished_at) throw new Error('attempt already finished')
+  const vals: Record<string, unknown> = {}
+  for (const k of ['code', 'narration', 'language']) if (k in b) vals[k] = String(b[k] ?? '')
+  for (const k of ['log', 'tests']) if (k in b) vals[k] = JSON.stringify(b[k])
+  if ('model' in b && MODEL_IDS.has(b.model)) vals.model = b.model
+  // Hints only ever go up from the client side.
+  if (Number(b.hints) > a.hints) vals.hints = Number(b.hints)
+  const keys = Object.keys(vals)
+  if (keys.length) await env.DB.prepare(`UPDATE attempts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(vals), id).run()
+  return getAttempt(env, id)
+}
+
+/** Tutor sessions (and attempts graded without AI) are finished by the candidate. Tutor results only touch spacing. */
+async function selfFinish(env: Env, id: number, b: any) {
+  const result = ['pass', 'partial', 'fail'].includes(b.result) ? b.result : 'partial'
+  const a = await getAttempt(env, id)
+  return finishAttempt(env, a, { result, scores: {}, summary: b.summary || 'self-graded', next: '' }, a.mode !== 'tutor')
+}
+
+/** Close an attempt and apply progression. A level change needs an AI grade unless `levels` is true. */
+async function finishAttempt(env: Env, a: any, g: any, levels = true) {
+  if (a.finished_at) return { attempt: await getAttempt(env, a.id), changes: [] }
+  const t = now()
+  const independent = a.mode !== 'tutor' && Number(a.hints) === 0
+  const prev: any = a.problem_id
+    ? await env.DB.prepare('SELECT MAX(started_at) AS last FROM attempts WHERE problem_id = ? AND id != ?').bind(a.problem_id, a.id).first()
+    : null
+  const cold = isCold(independent, prev?.last ?? null, t)
+  const stmts: D1PreparedStatement[] = [
+    env.DB.prepare('UPDATE attempts SET finished_at = ?, result = ?, score = ?, feedback = ?, cold = ? WHERE id = ?').bind(
+      t, g.result, JSON.stringify({ ...g.scores, summary: g.summary, next: g.next }), g.feedback ?? g.summary ?? '', cold ? 1 : 0, a.id),
+  ]
+  const changes: any[] = []
+  if (a.problem_id) {
+    const r: any = await env.DB.prepare('SELECT * FROM srs WHERE problem_id = ?').bind(a.problem_id).first()
+    const n = applySrs(r, { result: g.result, independent, now: t })
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO srs (problem_id, due_at, interval_days, ease, reps, lapses, last_result, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(problem_id) DO UPDATE SET due_at = excluded.due_at, interval_days = excluded.interval_days, ease = excluded.ease, reps = excluded.reps,
+         lapses = excluded.lapses, last_result = excluded.last_result, last_at = excluded.last_at`,
+      ).bind(a.problem_id, n.due_at, n.interval_days, n.ease, n.reps, n.lapses, n.last_result, n.last_at),
+    )
+  }
+  if (levels && a.mode !== 'tutor') {
+    for (const sid of SKILLS_FOR_MODE(a.mode, a.skill)) {
+      const s: any = await env.DB.prepare('SELECT * FROM skills WHERE id = ?').bind(sid).first()
+      if (!s) continue
+      const n = applySkill(s, { result: g.result, independent, cold, now: t })
+      changes.push({ skill: sid, from: s.level, to: n.level, passes: n.passes, cold_passes: n.cold_passes })
+      stmts.push(
+        env.DB.prepare('UPDATE skills SET level = ?, passes = ?, cold_passes = ?, interval_days = ?, ease = ?, due_at = ?, last_at = ? WHERE id = ?').bind(
+          n.level, n.passes, n.cold_passes, n.interval_days, n.ease, n.due_at, n.last_at, sid),
+      )
+    }
+  }
+  await env.DB.batch(stmts)
+  return { attempt: await getAttempt(env, a.id), changes, independent, cold }
+}
+
+// ---------------------------------------------------------------- AI
+
+const AI_MODES = new Set(['tutor', 'interviewer-classic', 'assistant', 'interviewer-design', 'interviewer-behavioral', 'grade-classic', 'grade-ai', 'grade-debug', 'grade-design', 'grade-behavioral', 'cram'])
+const MAX_CHARS = 60000
+
+async function aiLog(env: Env, attemptId: number) {
+  const a: any = await env.DB.prepare('SELECT finished_at FROM attempts WHERE id = ?').bind(attemptId).first()
+  const { results } = await env.DB.prepare('SELECT id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, created_at FROM ai_calls WHERE attempt_id = ? ORDER BY id').bind(attemptId).all()
+  // Planted-bug notes stay hidden until the round is over.
+  return results.map((r: any) => ({ ...r, planted: a?.finished_at ? r.planted : r.planted ? 'hidden until graded' : null }))
+}
+
+async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
+  if (!env.ANTHROPIC_API_KEY) return fail(503, 'ANTHROPIC_API_KEY is not set: run `npx wrangler secret put ANTHROPIC_API_KEY` in apps/aincrad')
+  const mode = String(b.mode)
+  if (!AI_MODES.has(mode)) return fail(400, 'bad mode')
+
+  const messages = (Array.isArray(b.messages) ? b.messages : [])
+    .filter((x: any) => (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string' && x.content.trim())
+    .map((x: any) => ({ role: x.role as 'user' | 'assistant', content: x.content.slice(0, MAX_CHARS) }))
+  while (messages.length && messages[0].role !== 'user') messages.shift()
+  if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(400, 'messages must end with a user turn')
+
+  const attempt: any = b.attempt_id ? await getAttempt(env, Number(b.attempt_id)) : null
+  if (attempt?.finished_at && isGrade(mode)) return fail(409, 'attempt already graded')
+  const problemId = attempt?.problem_id || b.problem_id
+  const problem = problemId ? await getProblem(env, problemId, true) : null
+  const s = await settings(env)
+  const model = MODEL_IDS.has(b.model) ? b.model : MODEL_IDS.has(attempt?.model) ? attempt.model : s.model
+
+  const c: any = { problem, topic: b.topic, language: b.language || attempt?.language, story: b.story, question: b.question }
+  const last = messages[messages.length - 1]
+  if (mode === 'assistant' && attempt) {
+    const planted: any = await env.DB.prepare('SELECT COUNT(*) AS n FROM ai_calls WHERE attempt_id = ? AND planted IS NOT NULL').bind(attempt.id).first()
+    c.plant = (planted?.n ?? 0) < MAX_PLANTS && Math.random() < PLANT_RATE
+  }
+  if (mode === 'interviewer-design') {
+    const turn = messages.filter((x: any) => x.role === 'user').length
+    const balls = problem?.data?.curveballs || []
+    const idx = turn === 3 ? 0 : turn === 6 ? 1 : -1
+    if (idx >= 0 && balls[idx]) c.curveball = balls[idx]
+  }
+  if (mode === 'grade-ai' && attempt) {
+    // The grader sees the real log from D1 (with the planted notes), not whatever the client says happened.
+    const { results } = await env.DB.prepare("SELECT prompt, response, planted FROM ai_calls WHERE attempt_id = ? AND mode = 'assistant' ORDER BY id").bind(attempt.id).all()
+    const log = results
+      .map((r: any, i) => `--- call ${i + 1}\nCANDIDATE: ${r.prompt}\nASSISTANT: ${r.response}${r.planted ? `\n[PLANTED BUG, hidden from candidate: ${r.planted}]` : ''}`)
+      .join('\n')
+    last.content += `\n\n<assistant_log source="server">\n${log || '(the candidate never used the assistant)'}\n</assistant_log>`
+  }
+  if (mode === 'cram') {
+    const iv: any = b.interview_id ? await env.DB.prepare('SELECT * FROM interviews WHERE id = ?').bind(b.interview_id).first() : null
+    const company: any = iv ? await env.DB.prepare('SELECT * FROM companies WHERE name = ? COLLATE NOCASE').bind(iv.company).first() : null
+    const st = await state(env)
+    c.interview = iv
+    c.company = company ? { ...company, drills: parse(company.drills, []) } : null
+    c.skills = st.skills.map((x: any) => ({ id: x.id, name: x.name, level: x.level }))
+    c.due = st.queue.map((q: any) => ({ id: q.problem_id, title: q.title, mode: q.mode }))
+  }
+  if (attempt && (mode === 'tutor' || mode === 'interviewer-classic') && /\[JUST TELL ME\]/.test(last.content)) {
+    await env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id).run()
+  }
+
+  const system = systemFor(mode, c)
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+  const enc = new TextEncoder()
+  const { readable, writable } = new TransformStream()
+  const w = writable.getWriter()
+  const send = (o: unknown) => w.write(enc.encode(`data: ${JSON.stringify(o)}\n\n`))
+
+  const run = async () => {
+    const filter = mode === 'assistant' && c.plant ? markerFilter() : null
+    let shown = ''
+    try {
+      const stream = client.messages.stream({
+        model,
+        max_tokens: isGrade(mode) || mode === 'cram' ? 16000 : 8000,
+        system,
+        messages,
+        output_config: { effort: effortFor(mode) },
+      })
+      for await (const ev of stream) {
+        if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
+          const out = filter ? filter.push(ev.delta.text) : ev.delta.text
+          if (out) {
+            shown += out
+            await send({ t: out })
+          }
+        }
+      }
+      const final = await stream.finalMessage()
+      let planted: string | null = null
+      if (filter) {
+        const end = filter.end()
+        if (end.tail) {
+          shown += end.tail
+          await send({ t: end.tail })
+        }
+        planted = end.planted
+      }
+      const full = final.content.map((x: any) => (x.type === 'text' ? x.text : '')).join('')
+      await env.DB.prepare(
+        'INSERT INTO ai_calls (attempt_id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+        .bind(attempt?.id ?? null, mode, model, last.content.slice(0, MAX_CHARS), shown, planted, final.stop_reason, final.usage.input_tokens, final.usage.output_tokens, now())
+        .run()
+      if (final.stop_reason === 'refusal') await send({ error: 'The model declined to answer this one. Rephrase and try again.' })
+      if (/hint used/i.test(shown) && attempt && mode === 'interviewer-classic') {
+        await env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id).run()
+      }
+      let grade: any = null
+      let progress: any = null
+      if (isGrade(mode) && attempt) {
+        grade = parseGrade(full)
+        if (grade) {
+          const fresh = await getAttempt(env, attempt.id)
+          progress = await finishAttempt(env, fresh, { ...grade, feedback: full.replace(/```json[\s\S]*```\s*$/, '').trim() })
+        }
+      }
+      await send({ done: true, model, stop_reason: final.stop_reason, usage: final.usage, grade, progress })
+    } catch (e: any) {
+      console.error('ai error', mode, e?.status, e?.message)
+      await send({ error: e?.status ? `Anthropic API ${e.status}: ${e?.error?.error?.message || e.message}` : e?.message || 'AI call failed' })
+    } finally {
+      await w.close()
+    }
+  }
+  ctx.waitUntil(run())
+  return new Response(readable, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', ...SECURITY_HEADERS } })
+}
+
+// ---------------------------------------------------------------- export
+
+async function exportAll(env: Env) {
+  const tables = ['settings', 'skills', 'srs', 'attempts', 'ai_calls', 'stories', 'pipeline', 'contacts', 'interviews', 'comp', 'companies', 'problems']
+  const out: Record<string, unknown[]> = {}
+  for (const t of tables) out[t] = (await env.DB.prepare(`SELECT * FROM ${t}`).all()).results
+  const body = JSON.stringify({ exported_at: now(), app: 'aincrad', tables: out }, null, 2)
+  return new Response(body, {
+    headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="aincrad-${now().slice(0, 10)}.json"`, ...SECURITY_HEADERS },
+  })
+}
