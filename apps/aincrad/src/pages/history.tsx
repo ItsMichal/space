@@ -8,7 +8,7 @@ export function History() {
         <h1 className="grow">History</h1>
         <a className="btn" href="/api/export" download>Export everything (JSON)</a>
       </div>
-      <p className="muted small">The export holds every table: skills, attempts, AI calls, stories, pipeline, contacts, interviews and your custom problems.</p>
+      <p className="muted small">every table, as JSON</p>
       {!data ? (
         <Loading error={error} />
       ) : (

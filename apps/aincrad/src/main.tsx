@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+import { api } from './api'
 import { Home } from './pages/home'
 import { Skills } from './pages/skills'
 import { Bank, ProblemPage, AddProblem } from './pages/bank'
@@ -21,11 +22,11 @@ const parseHash = (): Route => {
   return { path: p.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs || '') }
 }
 
-const NAV: [string, [string, string][]][] = [
-  ['Castle', [['', 'Floors'], ['skills', 'Skill map']]],
-  ['Training', [['tutor', 'Socratic tutor'], ['bank?kind=coding', 'Classic coding'], ['bank?kind=coding&mode=ai', 'AI-assisted round'], ['debug', 'Code comprehension'], ['bank?kind=design', 'System design'], ['behavioral', 'Behavioral'], ['bank', 'Problem bank']]],
-  ['Job hunt', [['companies', 'Company prep'], ['pipeline', 'Pipeline'], ['interviews', 'Interviews'], ['contacts', 'Contacts'], ['comp', 'Comp benchmarks']]],
-  ['Records', [['history', 'History and export']]],
+// AoC-style header: a glowing title per line, then [bracketed] links.
+const NAV: [string, string, [string, string][]][] = [
+  ['', 'Aincrad', [['', 'Castle'], ['skills', 'Skills'], ['bank', 'Bank'], ['history', 'Log']]],
+  ['~/', 'train', [['tutor', 'Tutor'], ['bank?kind=coding', 'Classic'], ['bank?kind=coding&mode=ai', 'AI round'], ['debug', 'Debug'], ['bank?kind=design', 'Design'], ['behavioral', 'Behavioral']]],
+  ['~/', 'jobs', [['pipeline', 'Pipeline'], ['interviews', 'Interviews'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['comp', 'Comp']]],
 ]
 
 function page(r: Route) {
@@ -55,54 +56,43 @@ function page(r: Route) {
 
 function App() {
   const [r, setR] = useState(parseHash)
-  const [open, setOpen] = useState(false)
-  const [light, setLight] = useState(() => localStorage.getItem('theme') === 'light')
+  const [floor, setFloor] = useState<number | null>(null)
   useEffect(() => {
     const on = () => {
       setR(parseHash())
-      setOpen(false)
       window.scrollTo(0, 0)
     }
     addEventListener('hashchange', on)
+    api<any>('state').then((s) => setFloor(s.floors.floor), () => {})
     return () => removeEventListener('hashchange', on)
   }, [])
-  useEffect(() => {
-    document.documentElement.classList.toggle('light', light)
-    localStorage.setItem('theme', light ? 'light' : 'dark')
-  }, [light])
   const cur = location.hash.replace(/^#\/?/, '')
   // Remount the page when the route changes so timers and editors start fresh.
   const key = location.hash
   return (
-    <div className="shell">
-      <div className="mobilebar">
-        <button onClick={() => setOpen(true)} aria-label="Menu">Menu</button>
-        <strong>Aincrad</strong>
-      </div>
-      <nav className={`nav ${open ? 'open' : ''}`}>
-        <div className="row">
-          <a className="brand grow" href="#/">
-            <img src="/castle.svg" width={26} height={26} alt="" /> Aincrad
-          </a>
-          {open && <button onClick={() => setOpen(false)}>Close</button>}
-        </div>
-        {NAV.map(([g, items]) => (
-          <div key={g}>
-            <div className="group">{g}</div>
-            {items.map(([to, label]) => (
-              <a key={to} href={`#/${to}`} className={cur === to ? 'on' : ''}>
-                {label}
-              </a>
-            ))}
+    <>
+      <header className="top">
+        {NAV.map(([wrap, title, items], i) => (
+          <div className="line" key={title}>
+            <span className="title">
+              {wrap && <span className="wrap">{wrap}</span>}
+              {i === 0 ? <a href="#/">{title}</a> : <span className="glow">{title}</span>}
+            </span>
+            <nav>
+              {items.map(([to, label]) => (
+                <a key={to} href={`#/${to}`} className={cur === to ? 'on' : ''}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+            {i === 0 && floor !== null && <span className="stars" title="Floors cleared">{floor}*</span>}
           </div>
         ))}
-        <div className="group">Display</div>
-        <a href="#" onClick={(e) => { e.preventDefault(); setLight(!light) }}>{light ? 'Dark mode' : 'Light mode'}</a>
-      </nav>
+      </header>
       <main className="main" key={key}>
         {page(r)}
       </main>
-    </div>
+    </>
   )
 }
 

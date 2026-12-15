@@ -111,11 +111,27 @@ export function CodeEditor({ value, onChange, language, readOnly = false, height
     loadMonaco().then(
       (monaco) => {
         if (disposed || !el.current) return
-        const light = document.documentElement.classList.contains('light')
+        // Same palette as the page (AoC's): dark well, grey text, green cursor.
+        monaco.editor.defineTheme('aincrad', {
+          base: 'vs-dark',
+          inherit: true,
+          rules: [],
+          colors: {
+            'editor.background': '#10101a',
+            'editor.foreground': '#cccccc',
+            'editorLineNumber.foreground': '#666666',
+            'editorLineNumber.activeForeground': '#cccccc',
+            'editorCursor.foreground': '#00cc00',
+            'editor.selectionBackground': '#33335a',
+            'editor.lineHighlightBackground': '#16162e',
+            'editorWidget.background': '#0f0f23',
+          },
+        })
         ed.current = monaco.editor.create(el.current, {
           value,
           language,
-          theme: light ? 'vs' : 'vs-dark',
+          theme: 'aincrad',
+          fontFamily: "'Source Code Pro', ui-monospace, Menlo, monospace",
           readOnly,
           minimap: { enabled: false },
           fontSize: 14,
@@ -296,10 +312,10 @@ export function GradeView({ text, busy, err, done }: { text: string; busy: boole
               {c.skill}: level {c.from} to {c.to} ({c.passes} independent passes, {c.cold_passes} cold toward the next level)
             </p>
           ))}
-          {done?.progress && !done.progress.independent && <p className="small warn">Not independent (hints or help used): no level credit.</p>}
+          {done?.progress && !done.progress.independent && <p className="small warn">help used: no level credit</p>}
         </div>
       )}
-      {done && !g && <p className="err small">The grader did not return a verdict block; the attempt stays open. Try grading again.</p>}
+      {done && !g && <p className="err small">no verdict returned; grade again</p>}
       <Text text={visible} />
       {err && <p className="err">{err}</p>}
     </div>

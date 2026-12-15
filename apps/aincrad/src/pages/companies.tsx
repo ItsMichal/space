@@ -33,7 +33,7 @@ export function Company({ id }: { id: string }) {
         {c.careers && <a className="btn" href={c.careers} target="_blank" rel="noreferrer">Careers</a>}
       </div>
       {(c.interviews.length > 0 || c.pipeline.length > 0) && (
-        <Section title="Your status">
+        <Section title="Status">
           {c.pipeline.map((p: any) => (
             <p key={p.id} className="small"><span className="pill">{p.stage}</span> {p.role} · next: {p.next_action} {p.due_date && `by ${p.due_date}`}</p>
           ))}
@@ -45,11 +45,11 @@ export function Company({ id }: { id: string }) {
           ))}
         </Section>
       )}
-      <Section title="Loop format (from research)">
+      <Section title="Loop">
         {c.loop_md ? <Text text={c.loop_md} /> : <p className="muted">No research notes.</p>}
-        <p className="small muted">Sources and dates are in docs/meta-2026.md in the repo. Formats change; confirm with your recruiter.</p>
+        <p className="small muted">confirm with your recruiter</p>
       </Section>
-      <Section title="Drill plan">
+      <Section title="Drill">
         {c.drills.length === 0 && <p className="muted small">None.</p>}
         <ol>
           {c.drills.map((d: any, i: number) => (

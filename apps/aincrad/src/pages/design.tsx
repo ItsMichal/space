@@ -149,7 +149,7 @@ export function Design({ id }: { id: string }) {
       </div>
       <Section title={`Prompt (${p.data?.track || 'backend'})`}>
         <p>{p.data?.prompt || p.summary}</p>
-        <p className="small muted">The interviewer will change the requirements partway through. Drive the conversation: requirements, estimates, design, deep dive, tradeoffs.</p>
+        <p className="small muted">requirements, estimates, design, deep dive, tradeoffs</p>
       </Section>
       {!attempt ? (
         <button className="primary" onClick={start}>

@@ -1,134 +1,149 @@
 import type { ReactElement } from 'react'
-import { useLoad, Loading, Section, ago } from '../ui'
+import { useLoad, Loading, ago } from '../ui'
 import { href } from './bank'
 
+const W = 26 // castle width in characters
 
-/** An original floating castle: 100 stacked floors that taper upward, cleared ones lit, gates every 10th. */
-function Castle({ floor, gate }: { floor: number; gate: any }) {
-  const W = 320
-  const H = 460
-  const base = 400
-  const fh = 3.4
-  const rows: ReactElement[] = []
-  for (let i = 0; i < 100; i++) {
-    const y = base - (i + 1) * fh
-    const w = 220 - i * 1.7 + (i % 10 === 9 ? 10 : 0)
-    const lit = i < floor
-    const isGate = i % 10 === 9
-    rows.push(
-      <rect
-        key={i}
-        x={(W - w) / 2}
-        y={y}
-        width={w}
-        height={fh - 0.6}
-        rx={1}
-        fill={lit ? (isGate ? 'var(--accent2)' : 'var(--accent)') : isGate ? '#33405f' : '#1d2640'}
-        opacity={lit ? 0.6 + (i / 100) * 0.4 : 1}
-      >
-        <title>{`Floor ${i + 1}${isGate ? ' (gate)' : ''}${lit ? ': cleared' : ''}`}</title>
-      </rect>,
+const mirror = (s: string) =>
+  [...s]
+    .reverse()
+    .map((c) => (c === '[' ? ']' : c === ']' ? '[' : c))
+    .join('')
+const center = (s: string) => ' '.repeat(Math.floor((W - s.length) / 2)) + s
+const padTo = (s: string) => s + ' '.repeat(Math.max(0, W - s.length))
+
+/** The tower as text: 10 tiers of 10 floors, narrowest on top. A tier's walls light when reached,
+ *  its windows when all ten floors are cleared; each floor is one star on the right, AoC-calendar style. */
+function Castle({ floor }: { floor: number }) {
+  const lines: ReactElement[] = []
+  const top = floor >= 100
+  lines.push(<div key="s0"><span className={`spire ${top ? 'on' : 'off'}`}>{center('*')}</span></div>)
+  lines.push(<div key="s1"><span className={top ? 'lit' : 'off'}>{center('/\\')}</span></div>)
+  lines.push(<div key="s2"><span className={top ? 'lit' : 'off'}>{center('/__\\')}</span></div>)
+  for (let k = 9; k >= 0; k--) {
+    const w = 6 + 2 * (9 - k)
+    const half = '[]:'.repeat(8).slice(0, w / 2)
+    const body = half + mirror(half)
+    const reached = floor >= k * 10
+    const done = floor >= k * 10 + 10
+    const pad = ' '.repeat((W - w - 2) / 2)
+    const wall = reached ? 'lit' : 'off'
+    const parts = body.split(/(\[\])/).filter(Boolean)
+    lines.push(
+      <div key={k}>
+        {pad}
+        <span className={wall}>|</span>
+        {parts.map((p, i) => (
+          <span key={i} className={p === '[]' ? (done ? 'win' : reached ? 'wall' : 'off') : wall}>
+            {p}
+          </span>
+        ))}
+        <span className={wall}>|</span>
+        {pad}
+        <span className={`n ${reached ? 'on' : ''}`}> {String(k * 10 + 10).padStart(3)} </span>
+        {Array.from({ length: 10 }, (_, j) => (
+          <span key={j} className={`s ${floor > k * 10 + j ? 'on' : ''}`}>*</span>
+        ))}
+      </div>,
     )
   }
+  const rock = ['\\' + ':'.repeat(22) + '/', '\\' + ':'.repeat(16) + '/', '\\' + ':'.repeat(10) + '/', '\\' + '::' + '/']
+  const cloud = ['', '~~', '', '      ~~~']
+  rock.forEach((r, i) => {
+    const line = padTo(center(r))
+    lines.push(
+      <div key={`r${i}`}>
+        <span className="cloud">{cloud[i]}</span>
+        <span className="rock">{line.slice(cloud[i].length)}</span>
+      </div>,
+    )
+  })
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: 360, display: 'block', margin: '0 auto' }} role="img" aria-label={`Castle, floor ${floor} of 100`}>
-      <defs>
-        <radialGradient id="glow" cx="50%" cy="40%" r="60%">
-          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width={W} height={H} fill="url(#glow)" />
-      {/* the rock the castle floats on */}
-      <path d={`M${W / 2 - 120} ${base} Q${W / 2} ${base + 70} ${W / 2 + 120} ${base} Z`} fill="#2a2f45" />
-      <path d={`M${W / 2 - 60} ${base + 18} L${W / 2} ${base + 62} L${W / 2 + 50} ${base + 20} Z`} fill="#20253a" />
-      {rows}
-      <path d={`M${W / 2 - 12} ${base - 100 * fh} L${W / 2} ${base - 100 * fh - 24} L${W / 2 + 12} ${base - 100 * fh} Z`} fill={floor >= 100 ? 'var(--accent2)' : '#33405f'} />
-      {/* drifting clouds */}
-      <ellipse cx="60" cy={base + 40} rx="46" ry="9" fill="#ffffff" opacity="0.06" />
-      <ellipse cx="270" cy={base + 22} rx="38" ry="7" fill="#ffffff" opacity="0.06" />
-      <text x={W / 2} y={H - 10} textAnchor="middle" fill="var(--muted)" fontSize="13">
-        {gate?.needs && !gate.open && gate.floor - 1 === floor ? `Gate ${gate.floor} needs avg level ${gate.needs}` : `Floor ${floor} of 100`}
-      </text>
-    </svg>
+    <div className="castle" role="img" aria-label={`Castle, floor ${floor} of 100`}>
+      {lines}
+    </div>
   )
 }
+
+const Stars5 = ({ n }: { n: number }) => (
+  <span className="stars5" title={`level ${n}/5`}>
+    <b>{'*'.repeat(n)}</b>
+    {'*'.repeat(5 - n)}
+  </span>
+)
 
 export function Home() {
   const { data, error } = useLoad<any>('state')
   if (!data) return <Loading error={error} />
   const { floors, queue, skills, upcoming, pipeline, recent, settings } = data
+  const gate = floors.gate
   return (
-    <div>
-      {!settings.aiConfigured && (
-        <div className="card" style={{ borderColor: 'var(--warn)' }}>
-          The AI key is not set. From <code>apps/aincrad</code> run <code>npx wrangler secret put ANTHROPIC_API_KEY</code> (paste the key only into that prompt).
-        </div>
-      )}
-      <div className="grid2">
-        <div className="card">
-          <Castle floor={floors.floor} gate={floors.gate} />
-          <p className="small muted" style={{ textAlign: 'center' }}>
-            One floor per passed graded round. Every 10th floor is a gate: floor g needs an average skill level of g/20 (now {floors.avg}).
+    <div className="grid2">
+      <div>
+        {!settings.aiConfigured && <p className="warn">ANTHROPIC_API_KEY is not set.</p>}
+        <Castle floor={floors.floor} />
+        {gate?.needs && !gate.open && (
+          <p className="muted small">
+            gate {gate.floor}: avg skill {gate.needs} (now {floors.avg})
           </p>
-        </div>
-        <div>
-          <Section title="Next up" right={<a href="#/skills">Skill map</a>}>
-            {queue.length === 0 && <p className="muted">Nothing due. Pick anything from the bank.</p>}
-            {queue.map((q: any) => (
-              <div key={q.problem_id} className="row" style={{ borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
-                <div className="grow">
-                  <a href={href(q.mode, q.problem_id)}>{q.title}</a>
-                  <div className="small muted">
-                    {q.company ? `${q.company} · ` : ''}
-                    {q.mode} · {q.reason}
-                  </div>
-                </div>
-                <a className="btn" href={href(q.mode, q.problem_id)}>Start</a>
-              </div>
-            ))}
-          </Section>
-          <Section title="Upcoming interviews" right={<a href="#/interviews">All</a>}>
-            {upcoming.length === 0 && <p className="muted small">None scheduled.</p>}
+        )}
+        {(upcoming.length > 0 || pipeline.length > 0) && (
+          <div className="card list">
+            <h2>Hunt</h2>
             {upcoming.map((i: any) => (
-              <p key={i.id}>
-                <a href={`#/interviews?id=${i.id}`}>{i.company}</a> {i.round} <span className="muted small">{i.at} ({ago(i.at)})</span>
-              </p>
+              <a key={`i${i.id}`} className="item" href={`#/interviews?id=${i.id}`}>
+                <span>{i.company} {i.round}</span>
+                <span className="meta">{ago(i.at)}</span>
+              </a>
             ))}
-          </Section>
-          <Section title="Pipeline" right={<a href="#/pipeline">All</a>}>
-            {pipeline.length === 0 && <p className="muted small">No active leads. Add one in Pipeline.</p>}
             {pipeline.map((p: any) => (
-              <p key={p.id} className="small">
-                <strong>{p.company}</strong> {p.role} <span className="pill">{p.stage}</span> {p.next_action} {p.due_date && <span className="muted">by {p.due_date}</span>}
-              </p>
+              <a key={`p${p.id}`} className="item" href="#/pipeline" title={p.next_action || ''}>
+                <span>{p.company} <span className="muted">{p.role}</span></span>
+                <span className="meta">{p.stage}</span>
+              </a>
             ))}
-          </Section>
-        </div>
+          </div>
+        )}
+        {upcoming.length === 0 && pipeline.length === 0 && (
+          <p className="muted">
+            no leads yet <a href="#/pipeline">[add]</a>
+          </p>
+        )}
       </div>
-      <div className="grid2">
-        <Section title="Skills">
+      <div>
+        <div className="card list">
+          <h2>Next</h2>
+          {queue.length === 0 && <p className="muted">nothing due <a href="#/bank">[bank]</a></p>}
+          {queue.map((q: any) => (
+            <a key={q.problem_id} className="item" href={href(q.mode, q.problem_id)} title={q.reason}>
+              <span>{q.title}</span>
+              <span className="meta">{q.mode}</span>
+            </a>
+          ))}
+        </div>
+        <div className="card list">
+          <h2>Skills</h2>
           {skills.map((s: any) => (
-            <div key={s.id} style={{ marginBottom: 8 }}>
-              <div className="row small">
-                <span className="grow">{s.name}</span>
-                <span className="muted">level {s.level}/5</span>
-              </div>
-              <div className="bar">
-                <div style={{ width: `${(s.level / 5) * 100}%` }} />
-              </div>
-            </div>
+            <a key={s.id} className="item" href="#/skills" style={{ color: 'var(--text)' }}>
+              <span>{s.name}</span>
+              <span className="meta skillstars">
+                <Stars5 n={s.level} />
+              </span>
+            </a>
           ))}
-        </Section>
-        <Section title="Recent" right={<a href="#/history">History</a>}>
-          {recent.length === 0 && <p className="muted small">No attempts yet.</p>}
-          {recent.map((a: any) => (
-            <p key={a.id} className="small">
-              <span className={`pill ${a.result === 'pass' ? 'good' : a.result === 'fail' ? 'bad' : ''}`}>{a.result || 'open'}</span>
-              {a.mode} {a.title || ''} <span className="muted">{ago(a.started_at)}</span>
-            </p>
-          ))}
-        </Section>
+        </div>
+        {recent.length > 0 && (
+          <div className="card list">
+            <h2>Recent</h2>
+            {recent.map((a: any) => (
+              <div key={a.id} className="item" style={{ display: 'flex', gap: '1em' }}>
+                <span className={`pill ${a.result === 'pass' ? 'good' : a.result === 'fail' ? 'bad' : ''}`}>{a.result || 'open'}</span>
+                <span className="grow">{a.title || a.mode}</span>
+                <span className="muted">{ago(a.started_at)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
