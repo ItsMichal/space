@@ -5,8 +5,10 @@ import { tokenFrom, verifyAccessJwt } from './auth.js'
 import { applySkill, applySrs, floorsFor, isCold } from './progress.js'
 import { effortFor, isGrade, markerFilter, parseGrade, systemFor } from './prompts.js'
 import { migrate } from './sql.js'
+import { costOf, roughTokens, typicalOut } from './cost.js'
 import schemaSql from '../migrations/0001_schema.sql'
 import seedSql from '../migrations/0002_seed.sql'
+import eventsSql from '../migrations/0003_events.sql'
 
 export interface Env {
   DB: D1Database
@@ -21,9 +23,10 @@ export interface Env {
 const MIGRATIONS = [
   { name: '0001_schema.sql', sql: schemaSql },
   { name: '0002_seed.sql', sql: seedSql },
+  { name: '0003_events.sql', sql: eventsSql },
 ]
 
-export const MODELS = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' } as const
+export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' } as const
 const MODEL_IDS = new Set<string>(Object.values(MODELS))
 const PLANT_RATE = 0.35
 const MAX_PLANTS = 2
@@ -119,9 +122,12 @@ async function route(request: Request, url: URL, env: Env, ctx: ExecutionContext
     if (b && !c && m === 'GET') return json(await getAttempt(env, Number(b)))
     if (b && !c && m === 'PUT') return json(await updateAttempt(env, Number(b), await body()))
     if (b && c === 'finish' && m === 'POST') return json(await selfFinish(env, Number(b), await body()))
+    if (b && c === 'events' && m === 'POST') return json(await clientEvent(env, Number(b), await body()))
+    if (b && c === 'log' && m === 'GET') return attemptLogResponse(env, Number(b), url.searchParams.has('download'))
   }
   if (a === 'ai') {
     if (!b && m === 'POST') return ai(env, ctx, await body())
+    if (b === 'estimate' && m === 'POST') return estimate(env, await body())
     if (b === 'log' && m === 'GET') return json(await aiLog(env, Number(url.searchParams.get('attempt'))))
   }
   if (a === 'export' && m === 'GET') return exportAll(env)
@@ -138,7 +144,12 @@ async function settings(env: Env): Promise<{ model: string; models: typeof MODEL
 }
 
 async function putSettings(env: Env, b: any) {
-  const allowed: Record<string, (v: string) => boolean> = { model: (v) => MODEL_IDS.has(v), name: () => true }
+  const allowed: Record<string, (v: string) => boolean> = {
+    model: (v) => MODEL_IDS.has(v),
+    name: () => true,
+    // Ask before an AI call only when its estimate is at least this many dollars. 0 asks every time.
+    ai_confirm_over: (v) => v.trim() !== '' && Number(v) >= 0,
+  }
   const stmts = Object.entries(b)
     .filter(([k, v]) => allowed[k]?.(String(v)))
     .map(([k, v]) => env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, String(v)))
@@ -187,7 +198,7 @@ async function state(env: Env) {
     const mode = s.id === 'ai-coding' ? 'ai' : MODE_FOR_KIND[p.kind]
     queue.push({ problem_id: p.id, title: p.title, kind: p.kind, company: p.company, mode, reason: `new: ${s.name} is at level ${s.level}` })
   }
-  return { skills: sk, floors, queue, recent: recent.results, upcoming: upcoming.results, pipeline: pipeline.results, settings: await settings(env) }
+  return { skills: sk, floors, queue, recent: recent.results, upcoming: upcoming.results, pipeline: pipeline.results, settings: await settings(env), spent_month: await spentSince(env, monthStart()) }
 }
 
 // ---------------------------------------------------------------- problems and companies
@@ -323,6 +334,7 @@ async function startAttempt(env: Env, b: any) {
   const r: any = await env.DB.prepare('INSERT INTO attempts (mode, problem_id, skill, started_at, model, language) VALUES (?, ?, ?, ?, ?, ?) RETURNING *')
     .bind(b.mode, b.problem_id ?? null, skill, now(), model, b.language ?? null)
     .first()
+  await logEvent(env, r.id, 'start', { mode: r.mode, problem_id: r.problem_id, model: r.model, language: r.language })
   return r
 }
 
@@ -343,6 +355,16 @@ async function updateAttempt(env: Env, id: number, b: any) {
   if (Number(b.hints) > a.hints) vals.hints = Number(b.hints)
   const keys = Object.keys(vals)
   if (keys.length) await env.DB.prepare(`UPDATE attempts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(vals), id).run()
+  // Timeline: a snapshot each time the work actually changed (autosave runs every 15 seconds).
+  const events: D1PreparedStatement[] = []
+  const ev = (type: string, data: unknown) => events.push(eventStmt(env, id, type, data))
+  if ('code' in vals && vals.code !== (a.code ?? '')) ev('code', { code: vals.code })
+  if ('narration' in vals && vals.narration !== (a.narration ?? '')) ev('notes', { text: vals.narration })
+  if ('language' in vals && vals.language !== (a.language ?? '')) ev('language', { language: vals.language })
+  if ('tests' in vals && vals.tests !== JSON.stringify(a.tests)) ev('tests', { tests: b.tests })
+  if ('model' in vals && vals.model !== a.model) ev('model', { model: vals.model })
+  if ('hints' in vals) ev('hint', { hints: vals.hints })
+  if (events.length) await env.DB.batch(events)
   return getAttempt(env, id)
 }
 
@@ -365,6 +387,7 @@ async function finishAttempt(env: Env, a: any, g: any, levels = true) {
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare('UPDATE attempts SET finished_at = ?, result = ?, score = ?, feedback = ?, cold = ? WHERE id = ?').bind(
       t, g.result, JSON.stringify({ ...g.scores, summary: g.summary, next: g.next }), g.feedback ?? g.summary ?? '', cold ? 1 : 0, a.id),
+    eventStmt(env, a.id, 'finish', { result: g.result, scores: g.scores, summary: g.summary, next: g.next, independent, cold }),
   ]
   const changes: any[] = []
   if (a.problem_id) {
@@ -396,7 +419,7 @@ async function finishAttempt(env: Env, a: any, g: any, levels = true) {
 
 // ---------------------------------------------------------------- AI
 
-const AI_MODES = new Set(['tutor', 'interviewer-classic', 'assistant', 'interviewer-design', 'interviewer-behavioral', 'grade-classic', 'grade-ai', 'grade-debug', 'grade-design', 'grade-behavioral', 'cram'])
+const AI_MODES = new Set(['tutor', 'interviewer-classic', 'assistant', 'interviewer-design', 'interviewer-behavioral', 'grade-classic', 'grade-ai', 'grade-debug', 'grade-design', 'grade-behavioral', 'cram', 'analyze'])
 const MAX_CHARS = 60000
 
 async function aiLog(env: Env, attemptId: number) {
@@ -406,32 +429,135 @@ async function aiLog(env: Env, attemptId: number) {
   return results.map((r: any) => ({ ...r, planted: a?.finished_at ? r.planted : r.planted ? 'hidden until graded' : null }))
 }
 
-async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
-  if (!env.ANTHROPIC_API_KEY) return fail(503, 'ANTHROPIC_API_KEY is not set: run `npx wrangler secret put ANTHROPIC_API_KEY` in apps/aincrad')
+// ---------------------------------------------------------------- interview log (timeline of one attempt)
+
+const eventStmt = (env: Env, attemptId: number, type: string, data: unknown) =>
+  env.DB.prepare('INSERT INTO attempt_events (attempt_id, at, type, data) VALUES (?, ?, ?, ?)').bind(attemptId, now(), type, JSON.stringify(data ?? {}))
+
+async function logEvent(env: Env, attemptId: number | null | undefined, type: string, data: unknown = {}) {
+  if (attemptId) await eventStmt(env, attemptId, type, data).run()
+}
+
+/** Events only the browser knows about. Everything else is logged by the Worker itself. */
+const CLIENT_EVENTS = new Set(['ai-skipped'])
+
+async function clientEvent(env: Env, id: number, b: any) {
+  if (!CLIENT_EVENTS.has(b.type)) throw new Error('bad event type')
+  await getAttempt(env, id)
+  await logEvent(env, id, b.type, b.data ?? {})
+  return { ok: true }
+}
+
+const monthStart = () => now().slice(0, 7) + '-01'
+
+/** Dollars spent on AI calls, from the token counts the API reported. */
+async function spentSince(env: Env, since: string, attemptId?: number) {
+  const stmt = attemptId
+    ? env.DB.prepare('SELECT model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM ai_calls WHERE attempt_id = ? GROUP BY model').bind(attemptId)
+    : env.DB.prepare('SELECT model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM ai_calls WHERE created_at >= ? GROUP BY model').bind(since)
+  const { results } = await stmt.all()
+  return results.reduce((sum, r: any) => sum + costOf(String(r.model), Number(r.i) || 0, Number(r.o) || 0), 0)
+}
+
+/** One JSON document for an attempt: the attempt, its problem, totals, and a merged timeline of events and AI calls. */
+async function attemptLog(env: Env, id: number, opts: { skipModes?: string[] } = {}) {
+  const a = await getAttempt(env, id)
+  const problem = a.problem_id ? await env.DB.prepare('SELECT id, title, kind, company, difficulty, url FROM problems WHERE id = ?').bind(a.problem_id).first() : null
+  const { results: evs } = await env.DB.prepare('SELECT at, type, data FROM attempt_events WHERE attempt_id = ? ORDER BY id').bind(id).all()
+  const calls = (await aiLog(env, id)).filter((c: any) => !opts.skipModes?.includes(c.mode))
+  const t0 = Date.parse(a.started_at)
+  const sec = (at: string) => Math.max(0, Math.round((Date.parse(at) - t0) / 1000))
+  const timeline = [
+    ...evs.map((e: any) => ({ at: e.at, t: sec(e.at), type: e.type, ...parse(e.data, {}) })),
+    ...calls.map((c: any) => ({
+      at: c.created_at, t: sec(c.created_at), type: 'ai', call_id: c.id, mode: c.mode, model: c.model, prompt: c.prompt, response: c.response,
+      planted: c.planted, stop_reason: c.stop_reason, input_tokens: c.input_tokens, output_tokens: c.output_tokens,
+      cost: Number(costOf(c.model, c.input_tokens || 0, c.output_tokens || 0).toFixed(5)),
+    })),
+  ].sort((x, y) => x.at.localeCompare(y.at))
+  const totals = {
+    seconds: sec(a.finished_at || now()),
+    ai_calls: calls.length,
+    ai_skipped: evs.filter((e: any) => e.type === 'ai-skipped').length,
+    input_tokens: calls.reduce((n: number, c: any) => n + (c.input_tokens || 0), 0),
+    output_tokens: calls.reduce((n: number, c: any) => n + (c.output_tokens || 0), 0),
+    cost: Number(timeline.reduce((n, x: any) => n + (x.type === 'ai' ? x.cost : 0), 0).toFixed(5)),
+  }
+  const { log: _transcript, ...attempt } = a
+  return { format: 'aincrad-interview-log/1', exported_at: now(), attempt, problem, totals, timeline }
+}
+
+async function attemptLogResponse(env: Env, id: number, download: boolean) {
+  const body = JSON.stringify(await attemptLog(env, id), null, 2)
+  return new Response(body, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(download ? { 'Content-Disposition': `attachment; filename="aincrad-attempt-${id}.json"` } : {}),
+      ...SECURITY_HEADERS,
+    },
+  })
+}
+
+/** The log as the analyze prompt sees it: earlier analyses left out, code snapshots thinned to one every 2 minutes. */
+async function logForAnalysis(env: Env, id: number) {
+  const doc: any = await attemptLog(env, id, { skipModes: ['analyze'] })
+  const codes = doc.timeline.filter((x: any) => x.type === 'code')
+  const lastCode = codes[codes.length - 1]
+  let keptAt = -Infinity
+  doc.timeline = doc.timeline.filter((x: any) => {
+    if (x.type !== 'code' || x === lastCode) return true
+    if (x.t - keptAt < 120) return false
+    keptAt = x.t
+    return true
+  })
+  return JSON.stringify(doc)
+}
+
+// ---------------------------------------------------------------- AI
+
+type Turn = { role: 'user' | 'assistant'; content: string }
+type BuiltAi = { mode: string; model: string; system: string; messages: Turn[]; maxTokens: number; attempt: any; c: any; last: Turn }
+
+/**
+ * Everything a call will send, read from D1. Shared by /api/ai and /api/ai/estimate, so the estimate counts the same
+ * prompt. It changes nothing; with `forEstimate` the random planted-bug draw is skipped too.
+ */
+async function buildAi(env: Env, b: any, forEstimate = false): Promise<BuiltAi | Response> {
+  if (!env.ANTHROPIC_API_KEY && !forEstimate) return fail(503, 'ANTHROPIC_API_KEY is not set: run `npx wrangler secret put ANTHROPIC_API_KEY` in apps/aincrad')
   const mode = String(b.mode)
   if (!AI_MODES.has(mode)) return fail(400, 'bad mode')
 
-  const messages = (Array.isArray(b.messages) ? b.messages : [])
-    .filter((x: any) => (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string' && x.content.trim())
-    .map((x: any) => ({ role: x.role as 'user' | 'assistant', content: x.content.slice(0, MAX_CHARS) }))
-  while (messages.length && messages[0].role !== 'user') messages.shift()
-  if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(400, 'messages must end with a user turn')
-
   const attempt: any = b.attempt_id ? await getAttempt(env, Number(b.attempt_id)) : null
   if (attempt?.finished_at && isGrade(mode)) return fail(409, 'attempt already graded')
+
+  let messages: Turn[]
+  if (mode === 'analyze') {
+    if (!attempt) return fail(400, 'analyze needs an attempt')
+    messages = [{ role: 'user', content: await logForAnalysis(env, attempt.id) }]
+  } else {
+    messages = (Array.isArray(b.messages) ? b.messages : [])
+      .filter((x: any) => (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string' && x.content.trim())
+      .map((x: any) => ({ role: x.role as 'user' | 'assistant', content: x.content.slice(0, MAX_CHARS) }))
+    while (messages.length && messages[0].role !== 'user') messages.shift()
+    if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(400, 'messages must end with a user turn')
+  }
+
   const problemId = attempt?.problem_id || b.problem_id
   const problem = problemId ? await getProblem(env, problemId, true) : null
   const s = await settings(env)
-  const model = MODEL_IDS.has(b.model) ? b.model : MODEL_IDS.has(attempt?.model) ? attempt.model : s.model
+  const fallback = mode === 'analyze' ? MODELS.haiku : MODEL_IDS.has(attempt?.model) ? attempt.model : s.model
+  const model = MODEL_IDS.has(b.model) ? b.model : fallback
 
   const c: any = { problem, topic: b.topic, language: b.language || attempt?.language, story: b.story, question: b.question }
-  const last = messages[messages.length - 1]
-  if (mode === 'assistant' && attempt) {
+  // A copy, so the grade-ai log appended below never edits the caller's array.
+  const last: Turn = { ...messages[messages.length - 1] }
+  messages = [...messages.slice(0, -1), last]
+  if (mode === 'assistant' && attempt && !forEstimate) {
     const planted: any = await env.DB.prepare('SELECT COUNT(*) AS n FROM ai_calls WHERE attempt_id = ? AND planted IS NOT NULL').bind(attempt.id).first()
     c.plant = (planted?.n ?? 0) < MAX_PLANTS && Math.random() < PLANT_RATE
   }
   if (mode === 'interviewer-design') {
-    const turn = messages.filter((x: any) => x.role === 'user').length
+    const turn = messages.filter((x) => x.role === 'user').length
     const balls = problem?.data?.curveballs || []
     const idx = turn === 3 ? 0 : turn === 6 ? 1 : -1
     if (idx >= 0 && balls[idx]) c.curveball = balls[idx]
@@ -453,11 +579,58 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
     c.skills = st.skills.map((x: any) => ({ id: x.id, name: x.name, level: x.level }))
     c.due = st.queue.map((q: any) => ({ id: q.problem_id, title: q.title, mode: q.mode }))
   }
+  const maxTokens = isGrade(mode) || mode === 'cram' ? 16000 : 8000
+  return { mode, model, system: systemFor(mode, c), messages, maxTokens, attempt, c, last }
+}
+
+/** Tokens and dollars a call would cost, before anything is sent. Token counting is free; nothing is generated. */
+async function estimate(env: Env, b: any): Promise<Response> {
+  const built = await buildAi(env, b, true)
+  if (built instanceof Response) return built
+  const { mode, model, system, messages, maxTokens, attempt } = built
+  let input: number
+  let counted = true
+  try {
+    if (!env.ANTHROPIC_API_KEY) throw new Error('no key: rough count')
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+    input = (await client.messages.countTokens({ model, system, messages })).input_tokens
+  } catch (e: any) {
+    console.error('count_tokens failed', e?.status, e?.message)
+    counted = false
+    input = roughTokens(system + messages.map((m) => m.content).join('\n'))
+  }
+  const hist: any = await env.DB.prepare(
+    'SELECT AVG(output_tokens) AS avg, COUNT(*) AS n FROM (SELECT output_tokens FROM ai_calls WHERE mode = ? AND model = ? AND output_tokens IS NOT NULL ORDER BY id DESC LIMIT 20)',
+  )
+    .bind(mode, model)
+    .first()
+  const fromHistory = Number(hist?.n) >= 3
+  const output = fromHistory ? Math.round(Number(hist.avg)) : typicalOut(mode)
+  const s = await settings(env)
+  return json({
+    mode, model, input_tokens: input, counted,
+    output_tokens: output, output_basis: fromHistory ? `average of your last ${hist.n} ${mode} calls` : 'typical for this mode',
+    max_output_tokens: maxTokens,
+    cost: costOf(model, input, output),
+    cost_max: costOf(model, input, maxTokens),
+    spent_attempt: attempt ? await spentSince(env, '', attempt.id) : null,
+    spent_month: await spentSince(env, monthStart()),
+    confirm_over: Number(s.ai_confirm_over ?? 0) || 0,
+  })
+}
+
+async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
+  const built = await buildAi(env, b)
+  if (built instanceof Response) return built
+  const { mode, model, system, messages, maxTokens, attempt, c, last } = built
+
   if (attempt && (mode === 'tutor' || mode === 'interviewer-classic') && /\[JUST TELL ME\]/.test(last.content)) {
-    await env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id).run()
+    await env.DB.batch([
+      env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id),
+      eventStmt(env, attempt.id, 'hint', { reason: 'just tell me' }),
+    ])
   }
 
-  const system = systemFor(mode, c)
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
   const enc = new TextEncoder()
   const { readable, writable } = new TransformStream()
@@ -470,7 +643,7 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
     try {
       const stream = client.messages.stream({
         model,
-        max_tokens: isGrade(mode) || mode === 'cram' ? 16000 : 8000,
+        max_tokens: maxTokens,
         system,
         messages,
         output_config: { effort: effortFor(mode) },
@@ -495,14 +668,19 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
         planted = end.planted
       }
       const full = final.content.map((x: any) => (x.type === 'text' ? x.text : '')).join('')
+      // The analyze prompt is the whole log, which is already stored; keep a short note instead of a copy.
+      const prompt = mode === 'analyze' ? `(interview log, ${last.content.length} characters)` : last.content.slice(0, MAX_CHARS)
       await env.DB.prepare(
         'INSERT INTO ai_calls (attempt_id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-        .bind(attempt?.id ?? null, mode, model, last.content.slice(0, MAX_CHARS), shown, planted, final.stop_reason, final.usage.input_tokens, final.usage.output_tokens, now())
+        .bind(attempt?.id ?? null, mode, model, prompt, shown, planted, final.stop_reason, final.usage.input_tokens, final.usage.output_tokens, now())
         .run()
       if (final.stop_reason === 'refusal') await send({ error: 'The model declined to answer this one. Rephrase and try again.' })
       if (/hint used/i.test(shown) && attempt && mode === 'interviewer-classic') {
-        await env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id).run()
+        await env.DB.batch([
+          env.DB.prepare('UPDATE attempts SET hints = hints + 1 WHERE id = ?').bind(attempt.id),
+          eventStmt(env, attempt.id, 'hint', { reason: 'interviewer gave a hint' }),
+        ])
       }
       let grade: any = null
       let progress: any = null
@@ -513,7 +691,8 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
           progress = await finishAttempt(env, fresh, { ...grade, feedback: full.replace(/```json[\s\S]*```\s*$/, '').trim() })
         }
       }
-      await send({ done: true, model, stop_reason: final.stop_reason, usage: final.usage, grade, progress })
+      const cost = costOf(model, final.usage.input_tokens, final.usage.output_tokens)
+      await send({ done: true, model, stop_reason: final.stop_reason, usage: final.usage, cost, grade, progress })
     } catch (e: any) {
       console.error('ai error', mode, e?.status, e?.message)
       await send({ error: e?.status ? `Anthropic API ${e.status}: ${e?.error?.error?.message || e.message}` : e?.message || 'AI call failed' })
@@ -528,7 +707,7 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
 // ---------------------------------------------------------------- export
 
 async function exportAll(env: Env) {
-  const tables = ['settings', 'skills', 'srs', 'attempts', 'ai_calls', 'stories', 'pipeline', 'contacts', 'interviews', 'comp', 'companies', 'problems']
+  const tables = ['settings', 'skills', 'srs', 'attempts', 'attempt_events', 'ai_calls', 'stories', 'pipeline', 'contacts', 'interviews', 'comp', 'companies', 'problems']
   const out: Record<string, unknown[]> = {}
   for (const t of tables) out[t] = (await env.DB.prepare(`SELECT * FROM ${t}`).all()).results
   const body = JSON.stringify({ exported_at: now(), app: 'aincrad', tables: out }, null, 2)

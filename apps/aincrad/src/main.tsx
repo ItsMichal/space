@@ -14,6 +14,8 @@ import { Behavioral } from './pages/behavioral'
 import { Companies, Company } from './pages/companies'
 import { Pipeline, Contacts, Comp, Interviews } from './pages/jobs'
 import { History } from './pages/history'
+import { AttemptLog } from './pages/log'
+import { CostGate } from './ui'
 
 export type Route = { path: string[]; q: URLSearchParams }
 const parseHash = (): Route => {
@@ -50,6 +52,7 @@ function page(r: Route) {
     case 'comp': return <Comp />
     case 'interviews': return <Interviews q={r.q} />
     case 'history': return <History />
+    case 'log': return <AttemptLog id={Number(b)} />
     default: return <p>Not found. <a href="#/">Back to the castle</a></p>
   }
 }
@@ -92,6 +95,7 @@ function App() {
       <main className="main" key={key}>
         {page(r)}
       </main>
+      <CostGate />
     </>
   )
 }

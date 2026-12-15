@@ -124,7 +124,7 @@ export function Classic({ id }: { id: string }) {
           </div>
         )}
       </div>
-      <GradeView {...grade} />
+      <GradeView {...grade} attemptId={attempt?.id} />
     </div>
   )
 }

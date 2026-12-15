@@ -178,7 +178,7 @@ export function Design({ id }: { id: string }) {
           </Section>
         </div>
       )}
-      <GradeView {...grade} />
+      <GradeView {...grade} attemptId={attempt?.id} />
     </div>
   )
 }

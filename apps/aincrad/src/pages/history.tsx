@@ -16,7 +16,7 @@ export function History() {
           <div className="tablewrap">
             <table>
               <thead>
-                <tr><th>When</th><th>Mode</th><th>Problem</th><th>Result</th><th>Summary</th></tr>
+                <tr><th>When</th><th>Mode</th><th>Problem</th><th>Result</th><th>Summary</th><th></th></tr>
               </thead>
               <tbody>
                 {data.map((a) => (
@@ -26,6 +26,7 @@ export function History() {
                     <td>{a.problem_id ? <a href={`#/problem/${a.problem_id}`}>{a.title || a.problem_id}</a> : ''}</td>
                     <td><span className={`pill ${a.result === 'pass' ? 'good' : a.result === 'fail' ? 'bad' : ''}`}>{a.result || 'open'}</span></td>
                     <td className="small">{a.score?.summary || ''}</td>
+                    <td><a href={`#/log/${a.id}`}>log</a></td>
                   </tr>
                 ))}
               </tbody>

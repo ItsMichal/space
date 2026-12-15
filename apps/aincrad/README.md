@@ -17,10 +17,15 @@ Worker "aincrad" (worker/index.ts), custom domain aincrad.michal.ai, workers.dev
    │    https://<team>.cloudflareaccess.com/cdn-cgi/access/certs, aud = ACCESS_AUD, email = OWNER_EMAIL. Else 403.
    ├─ /api/*  JSON API over D1 (binding DB, database "aincrad")
    │    state, settings, skills/:id, problems[/:id], t/:table[/:id] (pipeline, contacts, interviews, stories, comp,
-   │    companies), attempts[/:id[/finish]], ai (streams SSE), ai/log, export
-   ├─ /api/ai: Anthropic Messages API (@anthropic-ai/sdk, streaming). Sonnet 5.5 by default, Opus 5.5 per session.
-   │    Every prompt and reply is stored in ai_calls. Graders return JSON that updates skills and spaced repetition
-   │    (worker/progress.js).
+   │    companies), attempts[/:id[/finish|/events|/log]], ai (streams SSE), ai/estimate, ai/log, export
+   ├─ /api/ai: Anthropic Messages API (@anthropic-ai/sdk, streaming). Sonnet 5.5 by default, Opus 5.5 or Haiku 5.5
+   │    per session. Every prompt and reply is stored in ai_calls. Graders return JSON that updates skills and spaced
+   │    repetition (worker/progress.js).
+   ├─ /api/ai/estimate: the same request /api/ai would send, token-counted (free) and priced (worker/cost.js). The
+   │    client shows it and waits for Send or Skip before every call; settings.ai_confirm_over (dollars) stops asking
+   │    below that amount. Skips are logged on the attempt.
+   ├─ /api/attempts/:id/log: one JSON document per round (attempt, totals, and a timeline merging attempt_events with
+   │    ai_calls). #/log/:id shows it, downloads it, and runs the analyze mode (Haiku 5.5) over it.
    └─ everything else: the React SPA from ./dist (ASSETS binding, run_worker_first so assets are behind the check too)
 ```
 

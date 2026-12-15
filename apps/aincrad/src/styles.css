@@ -162,3 +162,26 @@ tr:hover td { background: var(--hl); }
   .list .meta { display: none; }
   .list .meta.skillstars { display: inline; }
 }
+
+/* Cost prompt: a status line pinned to the bottom, like a terminal confirm. */
+.costgate {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  display: flex; gap: 1em; align-items: center; flex-wrap: wrap;
+  padding: 0.6em 1em calc(0.6em + env(safe-area-inset-bottom));
+  background: var(--well); border-top: 1px solid var(--edge);
+}
+.costgate .hot { color: var(--title); text-shadow: 0 0 2px var(--title), 0 0 5px var(--title); }
+.costgate button { font-size: 1.05em; }
+
+/* Interview log timeline */
+.timeline { list-style: none; padding: 0; margin: 0; }
+.timeline li { display: grid; grid-template-columns: 4.5em 7em 1fr; gap: 0.6em; padding: 0.25em 0; border-bottom: 1px dashed var(--dim); }
+.timeline .t { color: var(--muted); }
+.timeline .ty { color: var(--title); }
+.timeline .ty.skip { color: var(--muted); }
+.timeline details summary { cursor: pointer; }
+.timeline pre { max-height: 20em; overflow: auto; }
+@media (max-width: 600px) {
+  .timeline li { grid-template-columns: 3.8em 1fr; }
+  .timeline li > :last-child { grid-column: 1 / -1; }
+}

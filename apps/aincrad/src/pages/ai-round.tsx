@@ -116,7 +116,7 @@ export function AiRound({ id }: { id: string }) {
           </Section>
         </div>
       )}
-      <GradeView {...grade} />
+      <GradeView {...grade} attemptId={attempt?.id} />
       {log && (
         <Section title={`AI log (${log.length} calls)`}>
           {log.map((c) => (

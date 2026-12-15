@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, put, streamAi, type Msg } from './api'
+import { api, isSkip, ktok, money, put, setConfirmer, streamAi, type Estimate, type Msg } from './api'
 
 // ---------------------------------------------------------------- data loading
 
@@ -40,6 +40,7 @@ export function Text({ text }: { text: string }) {
 export function ModelPicker({ value, onChange }: { value: string; onChange: (m: string) => void }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} style={{ width: 'auto' }} title="Model for this session">
+      <option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option>
       <option value="claude-sonnet-5-5">Sonnet 5.5</option>
       <option value="claude-opus-5-5">Opus 5.5</option>
     </select>
@@ -211,6 +212,12 @@ export function Chat({ mode, attemptId, problemId, model, extra, placeholder, de
       const final: Msg[] = [...shown, { role: 'assistant', content: reply }]
       onTurn?.(final)
     } catch (e: any) {
+      if (isSkip(e)) {
+        // Skipped at the cost prompt: nothing was sent, so put the text back.
+        setMsgs(msgs)
+        setDraft(raw)
+        return
+      }
       setErr(e.message)
       setMsgs(reply ? [...shown, { role: 'assistant', content: reply }] : shown)
     } finally {
@@ -282,7 +289,7 @@ export function useAiCall() {
       setDone(d)
       return d
     } catch (e: any) {
-      setErr(e.message)
+      if (!isSkip(e)) setErr(e.message)
     } finally {
       setBusy(false)
     }
@@ -290,7 +297,7 @@ export function useAiCall() {
   return { text, busy, err, done, run }
 }
 
-export function GradeView({ text, busy, err, done }: { text: string; busy: boolean; err: string | null; done: any }) {
+export function GradeView({ text, busy, err, done, attemptId }: { text: string; busy: boolean; err: string | null; done: any; attemptId?: number }) {
   if (!text && !busy && !err) return null
   const g = done?.grade
   const visible = text.replace(/```json[\s\S]*?(```|$)\s*$/, '').trim()
@@ -318,6 +325,17 @@ export function GradeView({ text, busy, err, done }: { text: string; busy: boole
       {done && !g && <p className="err small">no verdict returned; grade again</p>}
       <Text text={visible} />
       {err && <p className="err">{err}</p>}
+      {done && (
+        <p className="small muted">
+          grading cost {money(done.cost || 0)}
+          {attemptId ? (
+            <>
+              {' · '}
+              <a href={`#/log/${attemptId}`}>full log and AI analysis</a>
+            </>
+          ) : null}
+        </p>
+      )}
     </div>
   )
 }
@@ -380,4 +398,63 @@ export const ago = (iso?: string | null) => {
   if (d < -1) return `in ${Math.round(-d)}d`
   if (d < 1 && d > -1) return 'today'
   return `${Math.round(d)}d ago`
+}
+
+// ---------------------------------------------------------------- cost prompt before every AI call
+
+const MODEL_NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Haiku 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-opus-5-5': 'Opus 5.5' }
+export const modelName = (id: string) => MODEL_NAMES[id] || id
+
+/**
+ * Mounted once in App. streamAi asks it before each call: it shows the estimate and waits for Send or Skip
+ * (Enter or Esc). Calls asked while one is showing wait their turn.
+ */
+export function CostGate() {
+  const [queue, setQueue] = useState<{ est: Estimate; answer: (ok: boolean) => void }[]>([])
+  useEffect(() => {
+    setConfirmer((est) => new Promise<boolean>((answer) => setQueue((q) => [...q, { est, answer }])))
+    return () => setConfirmer(null)
+  }, [])
+  const cur = queue[0]
+  const decide = useCallback(
+    (ok: boolean) => {
+      if (!cur) return
+      cur.answer(ok)
+      setQueue((q) => q.slice(1))
+    },
+    [cur],
+  )
+  useEffect(() => {
+    if (!cur) return
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') decide(false)
+      if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault()
+        decide(true)
+      }
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [cur, decide])
+  if (!cur) return null
+  const e = cur.est
+  return (
+    <div className="costgate" role="dialog" aria-label="AI call cost">
+      <div className="grow">
+        <div>
+          <span className="hot">{e.mode}</span> on {modelName(e.model)}: {e.counted ? '' : '~'}
+          {ktok(e.input_tokens)} in + ~{ktok(e.output_tokens)} out ≈ <span className="star">{money(e.cost)}</span>
+        </div>
+        <div className="muted small">
+          worst case {money(e.cost_max)} ({ktok(e.max_output_tokens)} out) · output {e.output_basis}
+          {e.spent_attempt !== null ? ` · this round ${money(e.spent_attempt)}` : ''} · this month {money(e.spent_month)}
+          {queue.length > 1 ? ` · ${queue.length - 1} more waiting` : ''}
+        </div>
+      </div>
+      <button className="primary" onClick={() => decide(true)} autoFocus>
+        Send
+      </button>
+      <button onClick={() => decide(false)}>Skip</button>
+    </div>
+  )
 }
