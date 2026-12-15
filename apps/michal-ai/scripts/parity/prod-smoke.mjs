@@ -2,7 +2,8 @@
 //   node scripts/parity/prod-smoke.mjs https://michal.ai [--retries 5]
 // Per page: status 200, same <title>, canonical, og:image tag and the same set of /assets/ files as the built HTML (so the new deploy is live,
 // not a cached older one). Feeds, sitemap, robots, manifest: identical bodies. The 59 legacy redirects: 308 to the right target.
-// A share card answers image/png and an unknown path answers 404. About 110 requests, a few seconds.
+// Private pages (build/client/p/*, docs/private-pages.md) are only served at /p/<token>, so their built paths and the
+// manifest must answer 404. A share card answers image/png and an unknown path answers 404. About 110 requests, a few seconds.
 // For a full before/after comparison of two deployments use snapshot.mjs on both and diff.mjs (see scripts/parity/README.md).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +24,7 @@ const pages = []
 const walk = (dir, rel = '') => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
-      if (['assets', 'media', 'fonts', '_og', 'botanical', 'textures', 'motion', 'icons', 'backdrop', 'globe', '404'].includes(e.name) && !rel) continue
+      if (['assets', 'media', 'fonts', '_og', 'botanical', 'textures', 'motion', 'icons', 'backdrop', 'globe', '404', 'p', '_private'].includes(e.name) && !rel) continue
       walk(path.join(dir, e.name), `${rel}/${e.name}`)
     } else if (e.name === 'index.html') pages.push(rel || '/')
   }
@@ -76,6 +77,16 @@ jobs.push(['share card is image/png', async () => {
   const og = facts(fs.readFileSync(path.join(client, 'index.html'), 'utf8')).ogImage
   const res = await fetch(base + new URL(og).pathname)
   return res.status === 200 && res.headers.get('content-type') === 'image/png' ? true : `status ${res.status} ${res.headers.get('content-type')}`
+}])
+// The /p/none stub, every key path and the token manifest stay closed. Key paths are not printed.
+const privateDir = path.join(client, 'p')
+const privatePaths = fs.existsSync(privateDir) ? fs.readdirSync(privateDir).map((k) => `/p/${k}`) : []
+jobs.push([`private pages are closed (${privatePaths.length} built paths and the manifest)`, async () => {
+  for (const p of [...privatePaths, '/_private/pages.json']) {
+    const res = await fetch(base + p, { redirect: 'manual', headers: { 'Cache-Control': 'no-cache' } })
+    if (res.status !== 404) return `${p === '/p/none' || p.startsWith('/_private') ? p : 'a /p/<key> path'} answered ${res.status}`
+  }
+  return true
 }])
 jobs.push(['unknown path is a real 404', async () => ((await fetch(`${base}/prod-smoke-does-not-exist`)).status === 404 ? true : 'not 404')])
 
