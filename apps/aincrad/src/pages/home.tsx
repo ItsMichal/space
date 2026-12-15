@@ -75,7 +75,7 @@ const Stars5 = ({ n }: { n: number }) => (
 export function Home() {
   const { data, error } = useLoad<any>('state')
   if (!data) return <Loading error={error} />
-  const { floors, queue, skills, upcoming, pipeline, recent, settings } = data
+  const { floors, queue, skills, upcoming, pipeline, recent, settings, fix_next } = data
   const gate = floors.gate
   return (
     <div className="grid2">
@@ -113,7 +113,13 @@ export function Home() {
       <div>
         <div className="card list">
           <h2>Next</h2>
-          {queue.length === 0 && <p className="muted">nothing due <a href="#/bank">[bank]</a></p>}
+          {fix_next?.items.map((t: string, i: number) => (
+            <a key={`f${i}`} className="item" href={`#/log/${fix_next.attempt_id}`} title="from the AI analysis of your last analyzed round">
+              <span>{t}</span>
+              <span className="meta">fix</span>
+            </a>
+          ))}
+          {queue.length === 0 && !fix_next && <p className="muted">nothing due <a href="#/bank">[bank]</a></p>}
           {queue.map((q: any) => (
             <a key={q.problem_id} className="item" href={href(q.mode, q.problem_id)} title={q.reason}>
               <span>{q.title}</span>

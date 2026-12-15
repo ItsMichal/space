@@ -48,7 +48,7 @@ export function Behavioral({ q }: { q: URLSearchParams }) {
     setAttempt(await post('attempts', { mode: 'behavioral', problem_id: pid, model }))
   }
   async function submit() {
-    await put(`attempts/${attempt.id}`, { log: transcript, narration: story ? storyText(story) : '' })
+    await put(`attempts/${attempt.id}`, { narration: story ? storyText(story) : '' })
     const d = await grade.run({
       mode: 'grade-behavioral',
       attempt_id: attempt.id,

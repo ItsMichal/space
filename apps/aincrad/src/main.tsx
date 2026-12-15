@@ -15,6 +15,7 @@ import { Companies, Company } from './pages/companies'
 import { Pipeline, Contacts, Comp, Interviews } from './pages/jobs'
 import { History } from './pages/history'
 import { AttemptLog } from './pages/log'
+import { Settings } from './pages/settings'
 import { CostGate } from './ui'
 
 export type Route = { path: string[]; q: URLSearchParams }
@@ -26,7 +27,7 @@ const parseHash = (): Route => {
 
 // AoC-style header: a glowing title per line, then [bracketed] links.
 const NAV: [string, string, [string, string][]][] = [
-  ['', 'Aincrad', [['', 'Castle'], ['skills', 'Skills'], ['bank', 'Bank'], ['history', 'Log']]],
+  ['', 'Aincrad', [['', 'Castle'], ['skills', 'Skills'], ['bank', 'Bank'], ['history', 'Log'], ['settings', 'Settings']]],
   ['~/', 'train', [['tutor', 'Tutor'], ['bank?kind=coding', 'Classic'], ['bank?kind=coding&mode=ai', 'AI round'], ['debug', 'Debug'], ['bank?kind=design', 'Design'], ['behavioral', 'Behavioral']]],
   ['~/', 'jobs', [['pipeline', 'Pipeline'], ['interviews', 'Interviews'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['comp', 'Comp']]],
 ]
@@ -53,6 +54,7 @@ function page(r: Route) {
     case 'interviews': return <Interviews q={r.q} />
     case 'history': return <History />
     case 'log': return <AttemptLog id={Number(b)} />
+    case 'settings': return <Settings />
     default: return <p>Not found. <a href="#/">Back to the castle</a></p>
   }
 }

@@ -1,21 +1,19 @@
 import { useState } from 'react'
-import { post, put } from '../api'
+import { put } from '../api'
 import { runVariant, starter, type Lang, type RunResult } from '../runner/run'
-import { Chat, CodeEditor, GradeView, Loading, Mic, ModelPicker, Section, Timer, useAiCall, useDefaultModel, useLoad, useTimer } from '../ui'
-import { TestResults, fmtMins, show, useAutosave } from './round'
+import { Chat, CodeEditor, GradeView, Loading, Mic, ModelPicker, Section, Timer, useDefaultModel, useLoad } from '../ui'
+import { TestResults, fmtMins, show, useAutosave, useRound } from './round'
 
 export function Classic({ id }: { id: string }) {
   const { data: p, error } = useLoad<any>(`problems/${id}`)
   const [model, setModel] = useDefaultModel()
   const [lang, setLang] = useState<Lang>('python')
   const [minutes, setMinutes] = useState(45)
-  const [attempt, setAttempt] = useState<any>(null)
   const [code, setCode] = useState('')
   const [narration, setNarration] = useState('')
   const [result, setResult] = useState<RunResult | null>(null)
   const [running, setRunning] = useState(false)
-  const grade = useAiCall()
-  const left = useTimer(minutes, !!attempt && !grade.done)
+  const { attempt, begin, grade, left, used } = useRound(minutes)
   const saved = useAutosave(attempt?.id, { code, narration, language: lang })
 
   if (!p) return <Loading error={error} />
@@ -24,7 +22,7 @@ export function Classic({ id }: { id: string }) {
 
   async function start() {
     setCode(starter(lang, v))
-    setAttempt(await post('attempts', { mode: 'classic', problem_id: id, model, language: lang }))
+    await begin({ mode: 'classic', problem_id: id, model, language: lang })
   }
   async function run() {
     setRunning(true)
@@ -38,7 +36,6 @@ export function Classic({ id }: { id: string }) {
     setRunning(false)
     const tests = r.type === 'result' ? { passed: r.passed, total: r.total, hidden_failed: r.hidden?.filter((h) => !h.pass).length } : { error: r.error }
     const a = await put(`attempts/${attempt.id}`, { code, narration, language: lang, tests })
-    const used = minutes * 60 - left
     await grade.run({
       mode: 'grade-classic',
       attempt_id: attempt.id,

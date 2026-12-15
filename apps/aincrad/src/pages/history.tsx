@@ -1,4 +1,5 @@
 import { Loading, Section, ago, useLoad } from '../ui'
+import { Trends } from './settings'
 
 export function History() {
   const { data, error } = useLoad<any[]>('attempts')
@@ -9,6 +10,9 @@ export function History() {
         <a className="btn" href="/api/export" download>Export everything (JSON)</a>
       </div>
       <p className="muted small">every table, as JSON</p>
+      <Section title="Trends">
+        <Trends />
+      </Section>
       {!data ? (
         <Loading error={error} />
       ) : (

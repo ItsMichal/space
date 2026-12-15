@@ -36,7 +36,7 @@ function Row({ e }: { e: any }) {
     case 'ai':
       what = (
         <>
-          {e.mode} · {ktok(e.input_tokens || 0)} in, {ktok(e.output_tokens || 0)} out · <span className="star">{money(e.cost || 0)}</span> · {clip(e.prompt || '', 80)}
+          {e.mode} · {ktok((e.input_tokens || 0) + (e.cache_write_tokens || 0) + (e.cache_read_tokens || 0))} in{e.cache_read_tokens ? ` (${ktok(e.cache_read_tokens)} cached)` : ''}, {ktok(e.output_tokens || 0)} out · <span className="star">{money(e.cost || 0)}</span> · {clip(e.prompt || '', 80)}
         </>
       )
       body = `YOU:\n${e.prompt}\n\nAI:\n${e.response}${e.planted ? `\n\n[planted: ${e.planted}]` : ''}`

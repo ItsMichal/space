@@ -443,7 +443,7 @@ export function CostGate() {
       <div className="grow">
         <div>
           <span className="hot">{e.mode}</span> on {modelName(e.model)}: {e.counted ? '' : '~'}
-          {ktok(e.input_tokens)} in + ~{ktok(e.output_tokens)} out ≈ <span className="star">{money(e.cost)}</span>
+          {ktok(e.input_tokens)} in{e.cache_read_tokens ? ` (${ktok(e.cache_read_tokens)} cached)` : ''} + ~{ktok(e.output_tokens)} out ≈ <span className="star">{money(e.cost)}</span>
         </div>
         <div className="muted small">
           worst case {money(e.cost_max)} ({ktok(e.max_output_tokens)} out) · output {e.output_basis}

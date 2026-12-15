@@ -5,10 +5,12 @@ import { tokenFrom, verifyAccessJwt } from './auth.js'
 import { applySkill, applySrs, floorsFor, isCold } from './progress.js'
 import { effortFor, isGrade, markerFilter, parseGrade, systemFor } from './prompts.js'
 import { migrate } from './sql.js'
-import { costOf, roughTokens, typicalOut } from './cost.js'
+import { fixNext } from './analysis.js'
+import { CACHED_MODES, CACHE_MIN, CACHE_TTL_MS, costOf, roughTokens, typicalOut } from './cost.js'
 import schemaSql from '../migrations/0001_schema.sql'
 import seedSql from '../migrations/0002_seed.sql'
 import eventsSql from '../migrations/0003_events.sql'
+import cacheSql from '../migrations/0004_cache_tokens.sql'
 
 export interface Env {
   DB: D1Database
@@ -24,6 +26,7 @@ const MIGRATIONS = [
   { name: '0001_schema.sql', sql: schemaSql },
   { name: '0002_seed.sql', sql: seedSql },
   { name: '0003_events.sql', sql: eventsSql },
+  { name: '0004_cache_tokens.sql', sql: cacheSql },
 ]
 
 export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' } as const
@@ -130,6 +133,7 @@ async function route(request: Request, url: URL, env: Env, ctx: ExecutionContext
     if (b === 'estimate' && m === 'POST') return estimate(env, await body())
     if (b === 'log' && m === 'GET') return json(await aiLog(env, Number(url.searchParams.get('attempt'))))
   }
+  if (a === 'trends' && m === 'GET') return json(await trends(env))
   if (a === 'export' && m === 'GET') return exportAll(env)
   return fail(404, 'not found')
 }
@@ -169,7 +173,7 @@ const MODE_FOR_KIND: Record<string, string> = { coding: 'classic', debug: 'debug
 
 async function state(env: Env) {
   const t = now()
-  const [skills, passes, due, fresh, recent, upcoming, pipeline] = await Promise.all([
+  const [skills, passes, due, fresh, recent, upcoming, pipeline, analysis] = await Promise.all([
     env.DB.prepare('SELECT * FROM skills ORDER BY sort').all(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM attempts WHERE result = 'pass' AND mode != 'tutor'").first<{ n: number }>(),
     env.DB.prepare(
@@ -181,6 +185,10 @@ async function state(env: Env) {
     env.DB.prepare('SELECT a.id, a.mode, a.problem_id, a.result, a.started_at, a.finished_at, p.title FROM attempts a LEFT JOIN problems p ON p.id = a.problem_id ORDER BY a.id DESC LIMIT 8').all(),
     env.DB.prepare('SELECT * FROM interviews WHERE at >= ? ORDER BY at LIMIT 5').bind(t.slice(0, 10)).all(),
     env.DB.prepare("SELECT id, company, role, stage, next_action, due_date FROM pipeline WHERE stage NOT IN ('rejected', 'closed', 'withdrawn') ORDER BY due_date IS NULL, due_date LIMIT 8").all(),
+    // The newest AI analysis of a round from the last two weeks; its "Fix next" lines lead the Next list.
+    env.DB.prepare("SELECT attempt_id, response, created_at FROM ai_calls WHERE mode = 'analyze' AND attempt_id IS NOT NULL AND created_at >= ? ORDER BY id DESC LIMIT 1")
+      .bind(new Date(Date.now() - 14 * 86400_000).toISOString())
+      .first<any>(),
   ])
   const sk = skills.results as any[]
   const floors = floorsFor(passes?.n ?? 0, sk.map((s) => Number(s.level)))
@@ -198,7 +206,35 @@ async function state(env: Env) {
     const mode = s.id === 'ai-coding' ? 'ai' : MODE_FOR_KIND[p.kind]
     queue.push({ problem_id: p.id, title: p.title, kind: p.kind, company: p.company, mode, reason: `new: ${s.name} is at level ${s.level}` })
   }
-  return { skills: sk, floors, queue, recent: recent.results, upcoming: upcoming.results, pipeline: pipeline.results, settings: await settings(env), spent_month: await spentSince(env, monthStart()) }
+  const fix = analysis ? { attempt_id: analysis.attempt_id, at: analysis.created_at, items: fixNext(analysis.response) } : null
+  return { skills: sk, floors, queue, fix_next: fix?.items.length ? fix : null, recent: recent.results, upcoming: upcoming.results, pipeline: pipeline.results, settings: await settings(env), spent_month: await spentSince(env, monthStart()) }
+}
+
+/** Week by week for the last 12 weeks: rounds, how they went, minutes practiced and AI spend. */
+async function trends(env: Env) {
+  const since = new Date(Date.now() - 12 * 7 * 86400_000).toISOString()
+  const week = "strftime('%Y-%W', {c})"
+  const [rounds, spend] = await Promise.all([
+    env.DB.prepare(
+      `SELECT ${week.replace('{c}', 'started_at')} AS week, MIN(substr(started_at, 1, 10)) AS first, COUNT(*) AS rounds,
+        SUM(result = 'pass') AS pass, SUM(result = 'partial') AS partial, SUM(result = 'fail') AS fail,
+        SUM(CASE WHEN finished_at IS NOT NULL THEN (julianday(finished_at) - julianday(started_at)) * 1440 ELSE 0 END) AS minutes
+       FROM attempts WHERE started_at >= ? AND mode != 'tutor' GROUP BY week ORDER BY week`,
+    )
+      .bind(since)
+      .all(),
+    env.DB.prepare(
+      `SELECT ${week.replace('{c}', 'created_at')} AS week, ${SUMS} FROM ai_calls WHERE created_at >= ? GROUP BY week, model`,
+    )
+      .bind(since)
+      .all(),
+  ])
+  const cost: Record<string, number> = {}
+  for (const r of spend.results as any[]) cost[r.week] = (cost[r.week] || 0) + costOf(String(r.model), Number(r.i) || 0, Number(r.o) || 0, Number(r.w) || 0, Number(r.r) || 0)
+  const weeks = new Map<string, any>()
+  for (const r of rounds.results as any[]) weeks.set(r.week, { ...r, minutes: Math.round(Number(r.minutes) || 0) })
+  for (const w of Object.keys(cost)) if (!weeks.has(w)) weeks.set(w, { week: w, rounds: 0, pass: 0, partial: 0, fail: 0, minutes: 0 })
+  return [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week)).map((w) => ({ ...w, cost: Number((cost[w.week] || 0).toFixed(4)) }))
 }
 
 // ---------------------------------------------------------------- problems and companies
@@ -424,7 +460,7 @@ const MAX_CHARS = 60000
 
 async function aiLog(env: Env, attemptId: number) {
   const a: any = await env.DB.prepare('SELECT finished_at FROM attempts WHERE id = ?').bind(attemptId).first()
-  const { results } = await env.DB.prepare('SELECT id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, created_at FROM ai_calls WHERE attempt_id = ? ORDER BY id').bind(attemptId).all()
+  const { results } = await env.DB.prepare('SELECT id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, created_at FROM ai_calls WHERE attempt_id = ? ORDER BY id').bind(attemptId).all()
   // Planted-bug notes stay hidden until the round is over.
   return results.map((r: any) => ({ ...r, planted: a?.finished_at ? r.planted : r.planted ? 'hidden until graded' : null }))
 }
@@ -450,13 +486,15 @@ async function clientEvent(env: Env, id: number, b: any) {
 
 const monthStart = () => now().slice(0, 7) + '-01'
 
+const SUMS = 'model, SUM(input_tokens) AS i, SUM(output_tokens) AS o, SUM(cache_write_tokens) AS w, SUM(cache_read_tokens) AS r'
+
 /** Dollars spent on AI calls, from the token counts the API reported. */
 async function spentSince(env: Env, since: string, attemptId?: number) {
   const stmt = attemptId
-    ? env.DB.prepare('SELECT model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM ai_calls WHERE attempt_id = ? GROUP BY model').bind(attemptId)
-    : env.DB.prepare('SELECT model, SUM(input_tokens) AS i, SUM(output_tokens) AS o FROM ai_calls WHERE created_at >= ? GROUP BY model').bind(since)
+    ? env.DB.prepare(`SELECT ${SUMS} FROM ai_calls WHERE attempt_id = ? GROUP BY model`).bind(attemptId)
+    : env.DB.prepare(`SELECT ${SUMS} FROM ai_calls WHERE created_at >= ? GROUP BY model`).bind(since)
   const { results } = await stmt.all()
-  return results.reduce((sum, r: any) => sum + costOf(String(r.model), Number(r.i) || 0, Number(r.o) || 0), 0)
+  return results.reduce((sum, r: any) => sum + costOf(String(r.model), Number(r.i) || 0, Number(r.o) || 0, Number(r.w) || 0, Number(r.r) || 0), 0)
 }
 
 /** One JSON document for an attempt: the attempt, its problem, totals, and a merged timeline of events and AI calls. */
@@ -472,14 +510,16 @@ async function attemptLog(env: Env, id: number, opts: { skipModes?: string[] } =
     ...calls.map((c: any) => ({
       at: c.created_at, t: sec(c.created_at), type: 'ai', call_id: c.id, mode: c.mode, model: c.model, prompt: c.prompt, response: c.response,
       planted: c.planted, stop_reason: c.stop_reason, input_tokens: c.input_tokens, output_tokens: c.output_tokens,
-      cost: Number(costOf(c.model, c.input_tokens || 0, c.output_tokens || 0).toFixed(5)),
+      cache_write_tokens: c.cache_write_tokens, cache_read_tokens: c.cache_read_tokens,
+      cost: Number(costOf(c.model, c.input_tokens || 0, c.output_tokens || 0, c.cache_write_tokens || 0, c.cache_read_tokens || 0).toFixed(5)),
     })),
   ].sort((x, y) => x.at.localeCompare(y.at))
   const totals = {
     seconds: sec(a.finished_at || now()),
     ai_calls: calls.length,
     ai_skipped: evs.filter((e: any) => e.type === 'ai-skipped').length,
-    input_tokens: calls.reduce((n: number, c: any) => n + (c.input_tokens || 0), 0),
+    input_tokens: calls.reduce((n: number, c: any) => n + (c.input_tokens || 0) + (c.cache_write_tokens || 0) + (c.cache_read_tokens || 0), 0),
+    cache_read_tokens: calls.reduce((n: number, c: any) => n + (c.cache_read_tokens || 0), 0),
     output_tokens: calls.reduce((n: number, c: any) => n + (c.output_tokens || 0), 0),
     cost: Number(timeline.reduce((n, x: any) => n + (x.type === 'ai' ? x.cost : 0), 0).toFixed(5)),
   }
@@ -516,7 +556,8 @@ async function logForAnalysis(env: Env, id: number) {
 // ---------------------------------------------------------------- AI
 
 type Turn = { role: 'user' | 'assistant'; content: string }
-type BuiltAi = { mode: string; model: string; system: string; messages: Turn[]; maxTokens: number; attempt: any; c: any; last: Turn }
+type SystemBlock = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
+type BuiltAi = { mode: string; model: string; system: SystemBlock[]; cached: boolean; messages: Turn[]; maxTokens: number; attempt: any; c: any; last: Turn }
 
 /**
  * Everything a call will send, read from D1. Shared by /api/ai and /api/ai/estimate, so the estimate counts the same
@@ -580,14 +621,22 @@ async function buildAi(env: Env, b: any, forEstimate = false): Promise<BuiltAi |
     c.due = st.queue.map((q: any) => ({ id: q.problem_id, title: q.title, mode: q.mode }))
   }
   const maxTokens = isGrade(mode) || mode === 'cram' ? 16000 : 8000
-  return { mode, model, system: systemFor(mode, c), messages, maxTokens, attempt, c, last }
+  // The system prompt is split so the per-turn parts (a planted bug, a design curveball) come after a stable block.
+  // Chat modes mark that block for caching and turn on automatic caching for the growing conversation.
+  const cached = CACHED_MODES.has(mode)
+  const full = systemFor(mode, c)
+  const stable = systemFor(mode, { ...c, plant: false, curveball: undefined })
+  const extra = full.startsWith(stable) ? full.slice(stable.length) : ''
+  const system: SystemBlock[] = [{ type: 'text', text: extra ? stable : full, ...(cached ? { cache_control: { type: 'ephemeral' as const } } : {}) }]
+  if (extra) system.push({ type: 'text', text: extra })
+  return { mode, model, system, cached, messages, maxTokens, attempt, c, last }
 }
 
 /** Tokens and dollars a call would cost, before anything is sent. Token counting is free; nothing is generated. */
 async function estimate(env: Env, b: any): Promise<Response> {
   const built = await buildAi(env, b, true)
   if (built instanceof Response) return built
-  const { mode, model, system, messages, maxTokens, attempt } = built
+  const { mode, model, system, cached, messages, maxTokens, attempt } = built
   let input: number
   let counted = true
   try {
@@ -597,7 +646,7 @@ async function estimate(env: Env, b: any): Promise<Response> {
   } catch (e: any) {
     console.error('count_tokens failed', e?.status, e?.message)
     counted = false
-    input = roughTokens(system + messages.map((m) => m.content).join('\n'))
+    input = roughTokens(system.map((x) => x.text).join('') + messages.map((m) => m.content).join('\n'))
   }
   const hist: any = await env.DB.prepare(
     'SELECT AVG(output_tokens) AS avg, COUNT(*) AS n FROM (SELECT output_tokens FROM ai_calls WHERE mode = ? AND model = ? AND output_tokens IS NOT NULL ORDER BY id DESC LIMIT 20)',
@@ -606,13 +655,30 @@ async function estimate(env: Env, b: any): Promise<Response> {
     .first()
   const fromHistory = Number(hist?.n) >= 3
   const output = fromHistory ? Math.round(Number(hist.avg)) : typicalOut(mode)
+  // Caching: the previous turn of this chat (if under 5 minutes old) is read back at the cache price, the rest is written.
+  let cacheRead = 0
+  let cacheWrite = 0
+  if (cached && input >= CACHE_MIN) {
+    const prev: any = attempt
+      ? await env.DB.prepare('SELECT input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, created_at FROM ai_calls WHERE attempt_id = ? AND mode = ? AND model = ? ORDER BY id DESC LIMIT 1')
+          .bind(attempt.id, mode, model)
+          .first()
+      : null
+    if (prev && Date.now() - Date.parse(prev.created_at) < CACHE_TTL_MS) {
+      const prevPrompt = (prev.input_tokens || 0) + (prev.cache_write_tokens || 0) + (prev.cache_read_tokens || 0)
+      cacheRead = Math.min(input, prevPrompt + (prev.output_tokens || 0))
+    }
+    cacheWrite = input - cacheRead
+  }
+  const fresh = input - cacheRead - cacheWrite
   const s = await settings(env)
   return json({
     mode, model, input_tokens: input, counted,
     output_tokens: output, output_basis: fromHistory ? `average of your last ${hist.n} ${mode} calls` : 'typical for this mode',
     max_output_tokens: maxTokens,
-    cost: costOf(model, input, output),
-    cost_max: costOf(model, input, maxTokens),
+    cache_read_tokens: cacheRead,
+    cost: costOf(model, fresh, output, cacheWrite, cacheRead),
+    cost_max: costOf(model, fresh, maxTokens, cacheWrite, cacheRead),
     spent_attempt: attempt ? await spentSince(env, '', attempt.id) : null,
     spent_month: await spentSince(env, monthStart()),
     confirm_over: Number(s.ai_confirm_over ?? 0) || 0,
@@ -622,7 +688,7 @@ async function estimate(env: Env, b: any): Promise<Response> {
 async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
   const built = await buildAi(env, b)
   if (built instanceof Response) return built
-  const { mode, model, system, messages, maxTokens, attempt, c, last } = built
+  const { mode, model, system, cached, messages, maxTokens, attempt, c, last } = built
 
   if (attempt && (mode === 'tutor' || mode === 'interviewer-classic') && /\[JUST TELL ME\]/.test(last.content)) {
     await env.DB.batch([
@@ -647,6 +713,7 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
         system,
         messages,
         output_config: { effort: effortFor(mode) },
+        ...(cached ? { cache_control: { type: 'ephemeral' as const } } : {}),
       })
       for await (const ev of stream) {
         if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
@@ -658,6 +725,9 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
         }
       }
       const final = await stream.finalMessage()
+      const u = final.usage
+      const cw = u.cache_creation_input_tokens ?? 0
+      const cr = u.cache_read_input_tokens ?? 0
       let planted: string | null = null
       if (filter) {
         const end = filter.end()
@@ -671,9 +741,9 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
       // The analyze prompt is the whole log, which is already stored; keep a short note instead of a copy.
       const prompt = mode === 'analyze' ? `(interview log, ${last.content.length} characters)` : last.content.slice(0, MAX_CHARS)
       await env.DB.prepare(
-        'INSERT INTO ai_calls (attempt_id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO ai_calls (attempt_id, mode, model, prompt, response, planted, stop_reason, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-        .bind(attempt?.id ?? null, mode, model, prompt, shown, planted, final.stop_reason, final.usage.input_tokens, final.usage.output_tokens, now())
+        .bind(attempt?.id ?? null, mode, model, prompt, shown, planted, final.stop_reason, u.input_tokens, u.output_tokens, cw, cr, now())
         .run()
       if (final.stop_reason === 'refusal') await send({ error: 'The model declined to answer this one. Rephrase and try again.' })
       if (/hint used/i.test(shown) && attempt && mode === 'interviewer-classic') {
@@ -691,7 +761,7 @@ async function ai(env: Env, ctx: ExecutionContext, b: any): Promise<Response> {
           progress = await finishAttempt(env, fresh, { ...grade, feedback: full.replace(/```json[\s\S]*```\s*$/, '').trim() })
         }
       }
-      const cost = costOf(model, final.usage.input_tokens, final.usage.output_tokens)
+      const cost = costOf(model, u.input_tokens, u.output_tokens, cw, cr)
       await send({ done: true, model, stop_reason: final.stop_reason, usage: final.usage, cost, grade, progress })
     } catch (e: any) {
       console.error('ai error', mode, e?.status, e?.message)

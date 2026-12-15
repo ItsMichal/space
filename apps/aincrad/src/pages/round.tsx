@@ -1,9 +1,19 @@
 // Shared pieces for timed coding rounds.
 import { useEffect, useRef, useState } from 'react'
-import { put } from '../api'
+import { post, put } from '../api'
+import { useAiCall, useTimer } from '../ui'
 import type { RunResult } from '../runner/run'
 
 export const show = (v: unknown) => JSON.stringify(v)
+
+/** The attempt, timer and grader every timed round shares. The clock stops once the grade is in. */
+export function useRound(minutes: number) {
+  const [attempt, setAttempt] = useState<any>(null)
+  const grade = useAiCall()
+  const left = useTimer(minutes, !!attempt && !grade.done)
+  const begin = async (body: Record<string, unknown>) => setAttempt(await post('attempts', body))
+  return { attempt, begin, grade, left, used: minutes * 60 - left }
+}
 
 export function TestResults({ r }: { r: RunResult | null }) {
   if (!r) return null

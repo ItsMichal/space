@@ -17,15 +17,19 @@ Worker "aincrad" (worker/index.ts), custom domain aincrad.michal.ai, workers.dev
    │    https://<team>.cloudflareaccess.com/cdn-cgi/access/certs, aud = ACCESS_AUD, email = OWNER_EMAIL. Else 403.
    ├─ /api/*  JSON API over D1 (binding DB, database "aincrad")
    │    state, settings, skills/:id, problems[/:id], t/:table[/:id] (pipeline, contacts, interviews, stories, comp,
-   │    companies), attempts[/:id[/finish|/events|/log]], ai (streams SSE), ai/estimate, ai/log, export
+   │    companies), attempts[/:id[/finish|/events|/log]], ai (streams SSE), ai/estimate, ai/log, trends, export
    ├─ /api/ai: Anthropic Messages API (@anthropic-ai/sdk, streaming). Sonnet 5.5 by default, Opus 5.5 or Haiku 5.5
    │    per session. Every prompt and reply is stored in ai_calls. Graders return JSON that updates skills and spaced
-   │    repetition (worker/progress.js).
+   │    repetition (worker/progress.js). Chat modes use prompt caching: the stable system prompt is one cached block
+   │    and automatic caching covers the growing conversation; cache reads and writes are stored and priced.
    ├─ /api/ai/estimate: the same request /api/ai would send, token-counted (free) and priced (worker/cost.js). The
    │    client shows it and waits for Send or Skip before every call; settings.ai_confirm_over (dollars) stops asking
    │    below that amount. Skips are logged on the attempt.
    ├─ /api/attempts/:id/log: one JSON document per round (attempt, totals, and a timeline merging attempt_events with
-   │    ai_calls). #/log/:id shows it, downloads it, and runs the analyze mode (Haiku 5.5) over it.
+   │    ai_calls). #/log/:id shows it, downloads it, and runs the analyze mode (Haiku 5.5) over it. The newest
+   │    analysis's "Fix next" lines (two weeks at most) lead the Next list on the Castle page.
+   ├─ /api/trends: rounds, results, minutes and AI spend per week for 12 weeks, shown on #/history. #/settings sets
+   │    the default model and the ask-before-calling threshold.
    └─ everything else: the React SPA from ./dist (ASSETS binding, run_worker_first so assets are behind the check too)
 ```
 
