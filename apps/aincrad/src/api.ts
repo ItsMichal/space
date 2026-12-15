@@ -24,6 +24,7 @@ export type Estimate = {
   mode: string
   model: string
   input_tokens: number
+  cache_read_tokens: number
   counted: boolean
   output_tokens: number
   output_basis: string

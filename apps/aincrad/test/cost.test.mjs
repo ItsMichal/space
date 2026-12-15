@@ -21,3 +21,8 @@ test('typical output falls back by mode family', () => {
   assert.equal(typicalOut('analyze'), 1500)
   assert.equal(roughTokens('abcdefgh'), 2)
 })
+
+test('cache writes cost 1.25x input and reads 0.05x on Sonnet', () => {
+  // 1M written + 1M read on Sonnet 5.5: 2 * 1.25 + 2 * 0.05 = 2.6
+  assert.ok(Math.abs(costOf('claude-sonnet-5-5', 0, 0, 1_000_000, 1_000_000) - 2.6) < 1e-9)
+})

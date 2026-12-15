@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { post, put } from '../api'
+import { put } from '../api'
 import { runCodebase, type RunResult } from '../runner/run'
-import { CodeEditor, GradeView, Loading, ModelPicker, Section, Timer, useAiCall, useDefaultModel, useLoad, useTimer } from '../ui'
-import { fmtMins, useAutosave } from './round'
+import { CodeEditor, GradeView, Loading, ModelPicker, Section, Timer, useDefaultModel, useLoad } from '../ui'
+import { fmtMins, useAutosave, useRound } from './round'
 
 function DebugList() {
   const { data, error } = useLoad<any[]>('problems?kind=debug')
@@ -29,13 +29,11 @@ export function Debug({ id }: { id?: string }) {
 function DebugRound({ id }: { id: string }) {
   const { data: p, error } = useLoad<any>(`problems/${id}`)
   const [model, setModel] = useDefaultModel()
-  const [attempt, setAttempt] = useState<any>(null)
   const [files, setFiles] = useState<Record<string, string>>({})
   const [tab, setTab] = useState('')
   const [explain, setExplain] = useState('')
   const [result, setResult] = useState<RunResult | null>(null)
-  const grade = useAiCall()
-  const left = useTimer(45, !!attempt && !grade.done)
+  const { attempt, begin, grade, left, used } = useRound(45)
   useAutosave(attempt?.id, { code: JSON.stringify(files), narration: explain })
 
   if (!p) return <Loading error={error} />
@@ -44,7 +42,7 @@ function DebugRound({ id }: { id: string }) {
   async function start() {
     setFiles({ ...orig })
     setTab(Object.keys(orig).find((f) => f !== 'tests.js') || 'tests.js')
-    setAttempt(await post('attempts', { mode: 'debug', problem_id: id, model, language: 'javascript' }))
+    await begin({ mode: 'debug', problem_id: id, model, language: 'javascript' })
   }
   async function run() {
     setResult(await runCodebase(files))
@@ -62,7 +60,7 @@ function DebugRound({ id }: { id: string }) {
       messages: [
         {
           role: 'user',
-          content: `Time used: ${fmtMins(45 * 60 - left)} of 45m\n\nExplanation:\n${explain || '(none)'}\n\nTest results: ${JSON.stringify(tests)}\n\nChanged files:\n${changed
+          content: `Time used: ${fmtMins(used)} of 45m\n\nExplanation:\n${explain || '(none)'}\n\nTest results: ${JSON.stringify(tests)}\n\nChanged files:\n${changed
             .map((f) => `--- ${f} (original)\n${orig[f]}\n--- ${f} (edited)\n${files[f]}`)
             .join('\n\n') || '(no files changed)'}`,
         },

@@ -185,3 +185,7 @@ tr:hover td { background: var(--hl); }
   .timeline li { grid-template-columns: 3.8em 1fr; }
   .timeline li > :last-child { grid-column: 1 / -1; }
 }
+
+/* Trends: one star per round, as on an AoC calendar */
+.trends .stars { color: var(--star); text-shadow: 0 0 5px var(--star); letter-spacing: 1px; white-space: nowrap; }
+.trends .err { white-space: nowrap; }

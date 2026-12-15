@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { post, put, type Msg } from '../api'
-import { Chat, GradeView, Loading, ModelPicker, Section, Timer, useAiCall, useDefaultModel, useLoad, useTimer } from '../ui'
-import { useAutosave } from './round'
+import { put, type Msg } from '../api'
+import { Chat, GradeView, Loading, ModelPicker, Section, Timer, useDefaultModel, useLoad } from '../ui'
+import { useAutosave, useRound } from './round'
 
 type Box = { id: number; x: number; y: number; label: string }
 type Diagram = { boxes: Box[]; edges: [number, number, string][] }
@@ -113,20 +113,18 @@ function Canvas({ d, setD }: { d: Diagram; setD: (f: (d: Diagram) => Diagram) =>
 export function Design({ id }: { id: string }) {
   const { data: p, error } = useLoad<any>(`problems/${id}`)
   const [model, setModel] = useDefaultModel()
-  const [attempt, setAttempt] = useState<any>(null)
   const [d, setD] = useState<Diagram>({ boxes: [], edges: [] })
   const [notes, setNotes] = useState('')
   const [transcript, setTranscript] = useState<Msg[]>([])
-  const grade = useAiCall()
-  const left = useTimer(45, !!attempt && !grade.done)
-  useAutosave(attempt?.id, { code: JSON.stringify(d), narration: notes, log: transcript })
+  const { attempt, begin, grade, left } = useRound(45)
+  useAutosave(attempt?.id, { code: JSON.stringify(d), narration: notes })
 
   if (!p) return <Loading error={error} />
   async function start() {
-    setAttempt(await post('attempts', { mode: 'design', problem_id: id, model }))
+    await begin({ mode: 'design', problem_id: id, model })
   }
   async function submit() {
-    await put(`attempts/${attempt.id}`, { code: JSON.stringify(d), narration: notes, log: transcript })
+    await put(`attempts/${attempt.id}`, { code: JSON.stringify(d), narration: notes })
     await grade.run({
       mode: 'grade-design',
       attempt_id: attempt.id,

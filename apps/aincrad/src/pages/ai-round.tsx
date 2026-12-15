@@ -1,21 +1,19 @@
 import { useState } from 'react'
-import { api, post, put } from '../api'
+import { api, put } from '../api'
 import { runVariant, starter, type Lang, type RunResult } from '../runner/run'
-import { Chat, CodeEditor, GradeView, Loading, ModelPicker, Section, Text, Timer, useAiCall, useDefaultModel, useLoad, useTimer } from '../ui'
-import { TestResults, fmtMins, show, useAutosave } from './round'
+import { Chat, CodeEditor, GradeView, Loading, ModelPicker, Section, Text, Timer, useDefaultModel, useLoad } from '../ui'
+import { TestResults, fmtMins, show, useAutosave, useRound } from './round'
 
 export function AiRound({ id }: { id: string }) {
   const { data: p, error } = useLoad<any>(`problems/${id}`)
   const [model, setModel] = useDefaultModel()
   const [lang, setLang] = useState<Lang>('typescript')
-  const [attempt, setAttempt] = useState<any>(null)
   const [code, setCode] = useState('')
   const [notes, setNotes] = useState('')
   const [result, setResult] = useState<RunResult | null>(null)
   const [running, setRunning] = useState(false)
   const [log, setLog] = useState<any[] | null>(null)
-  const grade = useAiCall()
-  const left = useTimer(60, !!attempt && !grade.done)
+  const { attempt, begin, grade, left, used } = useRound(60)
   const saved = useAutosave(attempt?.id, { code, narration: notes, language: lang })
 
   if (!p) return <Loading error={error} />
@@ -24,7 +22,7 @@ export function AiRound({ id }: { id: string }) {
 
   async function start() {
     setCode(starter(lang, v))
-    setAttempt(await post('attempts', { mode: 'ai', problem_id: id, model, language: lang }))
+    await begin({ mode: 'ai', problem_id: id, model, language: lang })
   }
   async function run() {
     setRunning(true)
@@ -46,7 +44,7 @@ export function AiRound({ id }: { id: string }) {
       messages: [
         {
           role: 'user',
-          content: `Language: ${lang}\nTime used: ${fmtMins(3600 - left)} of 60m\nTest results (browser-run): ${show(tests)}\n\nCandidate's notes on how they verified the AI output:\n${notes || '(none)'}\n\nFinal code:\n\`\`\`\n${code}\n\`\`\``,
+          content: `Language: ${lang}\nTime used: ${fmtMins(used)} of 60m\nTest results (browser-run): ${show(tests)}\n\nCandidate's notes on how they verified the AI output:\n${notes || '(none)'}\n\nFinal code:\n\`\`\`\n${code}\n\`\`\``,
         },
       ],
     })
