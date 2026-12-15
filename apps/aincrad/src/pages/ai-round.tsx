@@ -60,10 +60,7 @@ export function AiRound({ id }: { id: string }) {
         {attempt && <Timer left={left} />}
         <ModelPicker value={model} onChange={setModel} />
       </div>
-      <p className="muted small">
-        Meta-style round: 60 minutes, an AI assistant you can prompt, graded on problem solving, code quality, verification and communication. Some assistant replies contain a deliberately
-        planted bug. Test what it gives you; accepting a planted bug costs you the verification score. Every prompt and reply is logged.
-      </p>
+      <p className="muted small">60 min · AI assistant on · some replies hide a planted bug · every prompt is logged</p>
       {!attempt ? (
         <Section title="Set up">
           <p>{v.prompt}</p>

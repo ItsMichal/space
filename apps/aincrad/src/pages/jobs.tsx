@@ -58,9 +58,9 @@ export function Comp() {
   return (
     <Crud
       table="comp"
-      title="Comp benchmarks"
+      title="Comp"
       fields={fields}
-      intro={<p className="muted small">Each figure carries its source and date. Self-reported aggregates are medians for the level, not offers. Check the source before you negotiate.</p>}
+      intro={<p className="muted small">medians, not offers; check the source</p>}
     />
   )
 }

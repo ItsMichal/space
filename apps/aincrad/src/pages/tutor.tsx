@@ -27,12 +27,9 @@ export function Tutor({ q }: { q: URLSearchParams }) {
         <h1 className="grow">Socratic tutor</h1>
         <ModelPicker value={model} onChange={setModel} />
       </div>
-      <p className="muted small">
-        One question at a time. A wrong answer gets a narrower question, not the answer. After 2 or 3 misses it explains, then re-tests from another angle. A right answer gets pushback. "Just tell
-        me" gives the answer and marks the session as helped. Tutor sessions only schedule reviews; they never raise a level.
-      </p>
+      <p className="muted small">one question at a time · "just tell me" counts as help · no level credit</p>
       {!attempt ? (
-        <Section title="What do you want to work on?">
+        <Section title="Topic">
           {p ? (
             <p>
               Problem: <strong>{p.title}</strong> <span className="muted small">{p.summary}</span>

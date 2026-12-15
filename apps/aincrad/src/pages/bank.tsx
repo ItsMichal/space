@@ -26,67 +26,48 @@ export function Bank({ q }: { q: URLSearchParams }) {
   const rows = data.filter(
     (p) => (!company || p.company === company) && (!text || `${p.title} ${p.summary} ${p.patterns.join(' ')}`.toLowerCase().includes(text.toLowerCase())),
   )
-  const title = mode === 'ai' ? 'AI-assisted round: pick a problem' : kind === 'coding' ? 'Classic coding: pick a problem' : kind === 'design' ? 'System design prompts' : 'Problem bank'
+  const title = mode === 'ai' ? 'AI round' : kind === 'coding' ? 'Classic' : kind === 'design' ? 'Design' : 'Bank'
   return (
     <div>
       <div className="row">
         <h1 className="grow">{title}</h1>
-        <a className="btn" href="#/add-problem">Add a problem</a>
+        <a className="btn" href="#/add-problem">Add</a>
       </div>
-      <p className="muted small">
-        Titles link to where each question was reported. Summaries, variants and tests are written for Aincrad; nothing is copied from the source. Confidence says how sure the research is that a
-        company really asked it.
-      </p>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="row" style={{ marginBottom: '1.5em' }}>
         <select value={kind} onChange={(e) => go(`bank?kind=${e.target.value}${mode ? `&mode=${mode}` : ''}`)} style={{ width: 'auto' }}>
-          <option value="">All kinds</option>
-          <option value="coding">Coding</option>
-          <option value="debug">Debugging</option>
-          <option value="design">System design</option>
-          <option value="behavioral">Behavioral</option>
+          <option value="">all</option>
+          <option value="coding">coding</option>
+          <option value="debug">debug</option>
+          <option value="design">design</option>
+          <option value="behavioral">behavioral</option>
         </select>
         <select value={company} onChange={(e) => setCompany(e.target.value)} style={{ width: 'auto' }}>
-          <option value="">All companies</option>
+          <option value="">any company</option>
           {companies.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
-        <input className="grow" placeholder="Search title, pattern" value={text} onChange={(e) => setText(e.target.value)} style={{ width: 'auto' }} />
+        <input className="grow" placeholder="search" value={text} onChange={(e) => setText(e.target.value)} style={{ width: 'auto', minWidth: '8em' }} />
       </div>
-      <div className="tablewrap card">
-        <table>
-          <thead>
-            <tr>
-              <th>Problem</th>
-              <th>Company</th>
-              <th>Round</th>
-              <th>Patterns</th>
-              <th>Review</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <a href={`#/problem/${p.id}`}>{p.title}</a>
-                  <div className="small muted">{p.difficulty}</div>
-                </td>
-                <td>{p.company}</td>
-                <td className="small">{p.round}</td>
-                <td>{p.patterns.slice(0, 3).map((x: string) => <span key={x} className="pill">{x}</span>)}</td>
-                <td className="small">{p.due_at ? <span className={Date.parse(p.due_at) < Date.now() ? 'warn' : 'muted'}>{ago(p.due_at)}</span> : <span className="muted">new</span>}</td>
-                <td>
-                  {mode === 'ai' ? (
-                    <a className="btn" href={href('ai', p.id)}>Start</a>
-                  ) : (
-                    <a className="btn" href={href(modeLinks(p)[0][0], p.id)}>Start</a>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="list">
+        {rows.length === 0 && <p className="muted">no matches</p>}
+        {rows.map((p) => {
+          const due = p.due_at && Date.parse(p.due_at) < Date.now()
+          return (
+            <div key={p.id} className="item">
+              <span className="grow">
+                <a href={href(mode === 'ai' ? 'ai' : modeLinks(p)[0][0], p.id)} title={p.patterns.join(', ')}>
+                  {p.title}
+                </a>{' '}
+                <a className="muted" href={`#/problem/${p.id}`} title="details">?</a>
+                {due && <span className="star"> *</span>}
+              </span>
+              <span className="meta">
+                {p.company || '-'} {p.difficulty}
+              </span>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -167,10 +148,7 @@ export function AddProblem() {
   return (
     <div>
       <h1>Add a problem</h1>
-      <p className="muted small">
-        Store the title and a link, and write your own summary and tests. For coding problems, data.variant follows the same shape as the seed (function or class, examples and hidden cases).
-        Design prompts take data.prompt, data.track (backend or frontend), data.curveballs and data.rubric. Behavioral prompts take data.prompt.
-      </p>
+      <p className="muted small">title + link + your own summary and tests; data follows the seed shape</p>
       <div className="card grid2">
         <label>Kind<select value={f.kind} onChange={set('kind')}><option>coding</option><option>design</option><option>behavioral</option><option>debug</option></select></label>
         <label>Title<input value={f.title} onChange={set('title')} /></label>

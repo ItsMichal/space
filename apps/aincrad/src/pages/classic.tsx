@@ -59,9 +59,7 @@ export function Classic({ id }: { id: string }) {
         {attempt && <Timer left={left} />}
         <ModelPicker value={model} onChange={setModel} />
       </div>
-      <p className="muted small">
-        Classic round: no AI help. Talk through your approach in the narration box first (or dictate), then code. Hidden tests run in your browser; the grader sees your code, results and narration.
-      </p>
+      <p className="muted small">no AI help · think aloud, then code · tests run in your browser</p>
       <div className="split">
         <div>
           <Section title="Task">
@@ -109,14 +107,14 @@ export function Classic({ id }: { id: string }) {
               </div>
               <Section title="Results">
                 <TestResults r={result} />
-                {!result && <p className="muted small">Run the tests to see them here. Python loads Pyodide on the first run (a few seconds).</p>}
+                {!result && <p className="muted small">no runs yet</p>}
               </Section>
             </>
           )}
         </div>
         {attempt && (
           <div>
-            <Section title="Narrate your thinking">
+            <Section title="Think aloud">
               <textarea value={narration} onChange={(e) => setNarration(e.target.value)} rows={6} placeholder="Clarify, state the approach and complexity before coding, then talk through tests." />
               <Mic onText={(t) => setNarration((n) => (n ? n + ' ' : '') + t)} />
             </Section>

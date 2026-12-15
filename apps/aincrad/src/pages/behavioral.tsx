@@ -74,7 +74,7 @@ export function Behavioral({ q }: { q: URLSearchParams }) {
         <h1 className="grow">Behavioral</h1>
         <ModelPicker value={model} onChange={setModel} />
       </div>
-      <p className="muted small">Write STAR stories once, then rehearse them against real prompts. The interviewer digs for senior signal: scope, ambiguity, influence, impact and ownership.</p>
+      
       <div className="grid2">
         <div>
           <Section title="Practice" right={attempt && <span className="pill">in progress</span>}>
@@ -121,7 +121,7 @@ export function Behavioral({ q }: { q: URLSearchParams }) {
         </div>
         <Section title={`Story bank (${stories.data.length})`} right={<button onClick={() => setEdit({})}>New story</button>}>
           {edit && <StoryForm s={edit} onDone={() => { setEdit(null); stories.reload() }} />}
-          {stories.data.length === 0 && !edit && <p className="muted small">No stories yet. Aim for 6 to 8 that cover conflict, failure, leading without authority, ambiguity and a big technical win.</p>}
+          {stories.data.length === 0 && !edit && <p className="muted small">none yet; aim for 6 to 8</p>}
           {stories.data.map((s) => (
             <div key={s.id} style={{ borderBottom: '1px solid var(--line)', padding: '8px 0' }}>
               <div className="row">

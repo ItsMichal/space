@@ -9,11 +9,8 @@ function DebugList() {
   if (!data) return <Loading error={error} />
   return (
     <div>
-      <h1>Code comprehension</h1>
-      <p className="muted">
-        Google-style round: a small codebase you have never seen, with a planted bug or performance problem. Read it, find the root cause, explain it, fix it. These codebases are original to
-        Aincrad.
-      </p>
+      <h1>Debug</h1>
+      <p className="muted small">unseen codebase · find the bug · explain · fix</p>
       {data.map((p) => (
         <Section key={p.id} title={<a href={`#/debug/${p.id}`}>{p.title}</a>} right={<a className="btn" href={`#/debug/${p.id}`}>Start</a>}>
           <p className="small">{p.summary}</p>
@@ -107,7 +104,7 @@ function DebugRound({ id }: { id: string }) {
               </button>
             </div>
             <Section title="Test output">
-              {!result && <p className="muted small">Run the tests to see which fail.</p>}
+              {!result && <p className="muted small">no runs yet</p>}
               {result?.type !== 'result' && result && <p className="err">{result.error}</p>}
               {result?.results?.map((t: any) => (
                 <div key={t.name} className="small">
