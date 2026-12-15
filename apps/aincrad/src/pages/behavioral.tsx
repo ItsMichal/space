@@ -117,7 +117,7 @@ export function Behavioral({ q }: { q: URLSearchParams }) {
               </>
             )}
           </Section>
-          <GradeView {...grade} />
+          <GradeView {...grade} attemptId={attempt?.id} />
         </div>
         <Section title={`Story bank (${stories.data.length})`} right={<button onClick={() => setEdit({})}>New story</button>}>
           {edit && <StoryForm s={edit} onDone={() => { setEdit(null); stories.reload() }} />}

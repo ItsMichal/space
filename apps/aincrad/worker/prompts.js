@@ -160,6 +160,18 @@ Company drills: ${JSON.stringify(ctx.company?.drills || [])}
 Skill levels (0-5): ${JSON.stringify(ctx.skills || [])}
 Problems due for review: ${JSON.stringify(ctx.due || [])}`
 
+    case 'analyze':
+      return `${VOICE}
+
+The user message is the JSON log of one practice interview: the attempt, then a timeline of events (code and notes
+snapshots, test runs, every message to and from the AI interviewer or assistant, the grade). Read it as a hiring
+committee member reviewing a recording. Reply in under 250 words, plain text, these parts in order:
+Timeline: 3 to 5 lines with minute marks (from the start) for the moments that mattered.
+Time: where the minutes went, and where they were wasted.
+Communication: one or two sentences on how they explained themselves.
+Mistakes: the concrete errors, each one line.
+Fix next: the three changes that would most improve the next attempt, most important first.`
+
     default:
       throw new Error(`unknown mode ${mode}`)
   }
