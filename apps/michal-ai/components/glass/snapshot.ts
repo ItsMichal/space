@@ -7,7 +7,7 @@
  * recaptures: the shader only moves its lookup. Fixed layers (the page backdrop canvas) and the glass itself are left
  * out; where the snapshot is transparent the live frost box underneath shows through.
  *
- * Cost: one capture per page, on idle, never while the page scrolls or a finger is down; again only when the document
+ * Cost: one capture per page, on idle, a few ms a frame, never while the page scrolls or a finger is down (it starts over); again only when the document
  * changes size or the route changes. An image that loads later is painted into the existing snapshot (one drawImage),
  * not recaptured. A capture that fails, or takes longer than
  * SLOW_MS, turns the lens off for the session and the glass stays plain frost (the fallback).
@@ -17,6 +17,8 @@ export type Snapshot = { canvas: HTMLCanvasElement; w: number; h: number; scale:
 
 /** Longest acceptable capture; a slower device keeps the frost finish. */
 const SLOW_MS = 1500
+/** The longest a capture runs before it lets a frame through. */
+const SLICE_MS = 4
 /** Texture height cap in pixels (long pages capture at a lower scale; the rim is blurred anyway). */
 const MAX_PX = 8192
 const SETTLE_MS = 900
@@ -114,7 +116,7 @@ const skip = (el: Element, cs: CSSStyleDeclaration) => el.hasAttribute('data-gla
 
 async function capture() {
   busy = true
-  const t0 = performance.now()
+  let again = false
   try {
     const { paintPage } = await import('@/lib/paint/page')
     const de = document.documentElement
@@ -122,9 +124,13 @@ async function capture() {
     const h = de.scrollHeight
     const scale = Math.min(1, MAX_PX / h, MAX_PX / w)
     // the whole document, in document coordinates: it starts above and left of the viewport by the scroll
-    const canvas = await paintPage({ x: -scrollX, y: -scrollY, width: w, height: h, scale, skip })
-    const ms = performance.now() - t0
-    if (ms > SLOW_MS) {
+    const [sx, sy, path] = [scrollX, scrollY, location.pathname]
+    // a few ms a frame: whatever moves meanwhile stays smooth, and a page that scrolls or changes under it starts it over
+    const slices = { ms: SLICE_MS, spent: 0, alive: () => !touching && scrollX === sx && scrollY === sy && location.pathname === path && de.scrollHeight === h }
+    const canvas = await paintPage({ x: -sx, y: -sy, width: w, height: h, scale, skip, slices })
+    const ms = slices.spent
+    if (!canvas) again = true
+    else if (ms > SLOW_MS) {
       disabled = true
       current = null
     } else current = { canvas, w, h, scale, epoch: ++epoch }
@@ -136,5 +142,6 @@ async function capture() {
   } finally {
     busy = false
   }
+  if (again) return schedule(400)
   listeners.forEach((fn) => fn())
 }
