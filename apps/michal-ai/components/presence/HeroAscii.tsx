@@ -74,6 +74,35 @@ const WAVE_SITE = (() => {
   return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]
 })()
 
+/**
+ * What the page keeps between visits to the hero, so coming back home builds nothing again: the glyph sheets, the globe's cells, the
+ * land and the text clearings, each under what it was made from.
+ */
+interface Cells {
+  idx: Int32Array<ArrayBuffer>
+  shade: Float32Array<ArrayBuffer>
+  limb: Uint8Array<ArrayBuffer>
+  subShade: Float32Array<ArrayBuffer>
+  subLat: Int32Array<ArrayBuffer>
+  subLon: Float32Array<ArrayBuffer>
+}
+const sheets = new Map<string, HTMLCanvasElement>()
+const cellsOf = new Map<string, Cells>()
+const clearings = new Map<string, Float32Array<ArrayBuffer>>()
+let land: Promise<Uint8Array> | null = null
+let marksReady = 0
+/** The kept value for `key`, or a new one; a full store is emptied first. */
+function keep<T>(store: Map<string, T>, key: string, most: number, make: () => T): T {
+  let v = store.get(key)
+  if (v === undefined) {
+    if (store.size >= most) store.clear()
+    store.set(key, (v = make()))
+  }
+  return v
+}
+/** The first build is spread over frames, this much of each, ms. */
+const START_MS = 4
+
 interface Box {
   on: boolean
   l: number
@@ -173,6 +202,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     // time the strands have yet to be stepped through, ms
     let lag = 0
     let active = false
+    let started = false
     const term = { u: REST.u, v: REST.v, tu: REST.u, tv: REST.v, lastSet: -1e9, userSet: false }
     const ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, t: 0, inside: false, hover: false, down: null as null | { x: number; y: number; t: number; id: number } }
     const strands: Strand[] = []
@@ -255,13 +285,17 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       }
       return c
     }
-    const buildAtlases = () => {
-      atlas.ink = buildAtlas(ink)
-      atlas.accent = buildAtlas(accent)
+    const fontIn = () => document.fonts?.check(`12px ${font}`) ?? true
+    const sheet = (make: (colour: string) => HTMLCanvasElement, colour: string) =>
+      keep(sheets, `${make === buildAtlas ? `${font} ${fontIn()}` : 'dots'} ${colour} ${ch} ${dpr}`, 12, () => make(colour))
+    const atlasSteps = [
+      () => void (atlas.ink = sheet(buildAtlas, ink)),
+      () => void (atlas.accent = sheet(buildAtlas, accent)),
       // a slight colouring: land in the accent green, the sea in ink leaning a little blue
-      atlas.land = buildBraille(accent)
-      atlas.sea = buildBraille(mix(ink, '#2f6aa0', 0.35))
-    }
+      () => void (atlas.land = sheet(buildBraille, accent)),
+      () => void (atlas.sea = sheet(buildBraille, mix(ink, '#2f6aa0', 0.35))),
+    ]
+    const buildAtlases = () => atlasSteps.forEach((step) => step())
     const braille = (c: CanvasRenderingContext2D, a: HTMLCanvasElement, bits: number, x: number, y: number) => {
       const gw = Math.ceil(cw * dpr)
       const gh = Math.ceil(ch * dpr)
@@ -274,9 +308,8 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       c.drawImage(a, i * gw, 0, gw, gh, Math.round((x - cw / 2) * dpr), Math.round((y - ch / 2) * dpr), gw, gh)
     }
 
-    const layout = () => {
+    const size = () => {
       box = el.clientWidth
-      if (!box) return false
       W = box * SCALE
       dpr = crispDpr(W, W, MAX_PX)
       ch = Math.max(9, Math.min(13, Math.round(box / 64)))
@@ -288,8 +321,9 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       cv.height = earth.height = Math.round(W * dpr)
       stride = box < 520 ? 12 : 7
       readColours()
-      buildAtlases()
-      // earth cells, sampled at their eight sub-dots
+    }
+    /** The earth's cells, sampled at their eight sub-dots. */
+    const buildCells = (): Cells => {
       const idx: number[] = []
       const shade: number[] = []
       const limb: number[] = []
@@ -335,29 +369,31 @@ export function HeroAscii({ className = '' }: { className?: string }) {
           limb.push(cu * cu + cv_ * cv_ > 0.93 ? 1 : 0)
         }
       }
-      eIdx = Int32Array.from(idx)
-      eShade = Float32Array.from(shade)
-      eLimb = Uint8Array.from(limb)
-      sShade = Float32Array.from(subShade)
-      sLat = Int32Array.from(subLat)
-      sLon = Float32Array.from(subLon)
-      clearings.clear()
+      return { idx: Int32Array.from(idx), shade: Float32Array.from(shade), limb: Uint8Array.from(limb), subShade: Float32Array.from(subShade), subLat: Int32Array.from(subLat), subLon: Float32Array.from(subLon) }
+    }
+    const setCells = () => {
+      const c = keep(cellsOf, `${W} ${ch}`, 4, buildCells)
+      eIdx = c.idx
+      eShade = c.shade
+      eLimb = c.limb
+      sShade = c.subShade
+      sLat = c.subLat
+      sLon = c.subLon
       dimT = new Float32Array(cols * rows).fill(1)
       dimC = new Float32Array(cols * rows).fill(1)
       stats.cells = eIdx.length
-      measureText(true)
       lastLonCol = NaN
-      return true
     }
+    const layoutSteps = [size, ...atlasSteps, setCells, () => measureText(true)]
+    const layout = () => layoutSteps.forEach((step) => step())
 
     // ---- text clearing: cells near the hero's glyphs fade, so the text stays readable over the field ----
     // Every glyph is drawn at its real position into a small offscreen canvas (S px per cell) with a blurred halo, and each
     // cell fades by the coverage there, so the clearing follows the letter shapes. Line boxes would clear whole rectangles.
     // Measured once per phrase and layout: it reads every letter's box and blurs it, tens of ms on a phone, and the phrases come round.
-    const clearings = new Map<string, Float32Array<ArrayBuffer>>()
     /** What a clearing depends on: the hero text, where it is on the canvas, and whether its fonts are in. */
     const textKey = (cr: DOMRect) => {
-      const parts: string[] = [`${document.fonts?.status} ${marksReady}`]
+      const parts: string[] = [`${W} ${cols}x${rows} ${document.fonts?.status} ${marksReady}`]
       const at = (e: Element | null | undefined) => {
         if (!e) return
         const r = e.getBoundingClientRect()
@@ -371,7 +407,6 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       at(document.getElementById('work-h'))
       return parts.join('|')
     }
-    let marksReady = 0
     const measureText = (instant = false) => {
       if (!cols) return
       const cr = cv.getBoundingClientRect()
@@ -1199,11 +1234,12 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       if (active && !reduced) raf = requestAnimationFrame(loop)
     }
     const kick = () => {
-      if (raf) return
+      if (raf || !started) return
       last = performance.now()
       raf = requestAnimationFrame(loop)
     }
     const redrawOnce = () => {
+      if (!started) return
       if (!reduced) return kick()
       last = performance.now()
       frame(last)
@@ -1309,15 +1345,28 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     }
 
     // ---- lifecycle ----
-    let started = false
+    let step = 0
+    let starting = 0
+    /** Builds what is not kept from an earlier visit, a little each frame, then begins. */
     const start = () => {
-      if (started || !layout()) return
+      starting = 0
+      if (started || !active || !el.clientWidth) return
+      const t0 = performance.now()
+      while (step < layoutSteps.length) {
+        if (performance.now() - t0 > START_MS) return void (starting = requestAnimationFrame(start))
+        layoutSteps[step++]()
+      }
+      if (el.clientWidth !== box) layout()
+      begin()
+    }
+    const begin = () => {
       started = true
-      void loadLand().then((rings) => {
-        mask = rasterize(rings)
+      land ??= loadLand().then(rasterize)
+      void land.then((m) => {
+        mask = m
         lastLonCol = NaN
         redrawOnce()
-      }).catch(() => {})
+      }).catch(() => void (land = null))
       void loadStarlinkWithIds().then((r) => {
         if (!r) return
         const p = r.sat
@@ -1336,7 +1385,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
         }
         redrawOnce()
       })
-      void document.fonts?.load(`12px ${font}`).then(() => {
+      if (!fontIn()) void document.fonts?.load(`12px ${font}`).then(() => {
         buildAtlases()
         lastLonCol = NaN
         measureText()
@@ -1349,7 +1398,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     const update = () => {
       active = near && document.visibilityState === 'visible'
       if (active) {
-        start()
+        if (!started && !starting) start()
         kick()
       } else if (raf) {
         cancelAnimationFrame(raf)
@@ -1405,7 +1454,9 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     })
 
     return () => {
+      active = false
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(starting)
       io.disconnect()
       ro.disconnect()
       mo?.disconnect()
