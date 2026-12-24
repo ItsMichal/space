@@ -22,6 +22,8 @@ import { DROPS, FALL_MS, flickerAt, frameAt, type Frame, randomCrumple, waitingA
 
 /** A sheet this small (a phone's) is drawn at 3 device pixels per CSS pixel, others at 2 at most: the page must not go soft as it lifts. */
 const SHEET_PX = 4.2e6
+/** The stage's buffer is kept between runs up to this many device pixels: a phone's is, a large screen's is made again. */
+const KEEP_PX = 4.2e6
 /** Cells along the sheet's long side: fine enough that the creases are lines and the paper between them curves. */
 const CELLS = 128
 /** A glyph cell, CSS px (the hero globe's cell). */
@@ -41,6 +43,8 @@ const EDGE = 0.05
 /** A burnt cell lets go of its ember while its burn is this fresh, in burn units, and again no sooner than this, ms. */
 const FRESH = 0.3
 const COOLDOWN_MS = 250
+/** The shortest time between two copies of the burnt cells. */
+const READ_EVERY_MS = 80
 /** Nothing may hold the overlay longer than this. */
 const WATCHDOG_MS = 8000
 /** How long the waiting fringes take to settle once the drop leaves, ms. */
@@ -422,34 +426,39 @@ function createStage() {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     drawSheet(s, 1)
     if (readBack) gl.readPixels(0, 0, gridW, gridH, gl.RGBA, gl.UNSIGNED_BYTE, read)
-    if (queue && !fence) queueRead()
+    if (queue && !fence && performance.now() - readAt > READ_EVERY_MS) queueRead()
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
   // The live run reads the cells without waiting: the copy goes into a pixel buffer behind the frame's own drawing, and is fetched
   // on a later frame once its fence has passed. An ember then leaves its cell a frame or two after it burnt, at the place it burnt.
-  const pbo = gl.createBuffer()
+  // Each copy gets a buffer of its own: Chrome keeps a copy of a buffer on our side only until it is written a second time, and
+  // without it the fetch waits for the GPU after all. And not every frame: a cell stays fresh for much longer than READ_EVERY_MS.
+  let pbo: WebGLBuffer | null = null
   let fence: WebGLSync | null = null
   let queue = false
-  let pboSize = 0
+  let readAt = 0
   const queueRead = () => {
+    readAt = performance.now()
+    pbo = gl.createBuffer()
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
-    if (pboSize !== read.length) gl.bufferData(gl.PIXEL_PACK_BUFFER, (pboSize = read.length), gl.STREAM_READ)
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, read.length, gl.STREAM_READ)
     gl.readPixels(0, 0, gridW, gridH, gl.RGBA, gl.UNSIGNED_BYTE, 0)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
   }
   const dropRead = () => {
     if (fence) gl.deleteSync(fence)
-    fence = null
+    if (pbo) gl.deleteBuffer(pbo)
+    fence = pbo = null
   }
   /** True when a new copy of the cells has landed in `read`. */
   const fetchRead = () => {
     if (!fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false
-    dropRead()
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, read)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    dropRead()
     return true
   }
 
@@ -625,14 +634,28 @@ function createStage() {
     }
   }
 
-  /** The run is over: off the page, its buffers let go of; the context and its programs stay for the next one. */
+  /**
+   * Sizes the canvas. That makes the browser wait for whatever the GPU still has to do, so it is never done twice, and a buffer of up
+   * to KEEP_PX (a phone's) is kept from one run to the next, until the tab is hidden (see `letGo`).
+   */
+  const resize = (nw: number, nh: number) => {
+    if (canvas.width !== nw) canvas.width = nw
+    if (canvas.height !== nh) canvas.height = nh
+  }
+  /** Gives the big buffer back, unless a run is on screen or about to be. */
+  const letGo = (hidden = false) => {
+    if (run % 2 || armed) return
+    if (hidden || canvas.width * canvas.height > KEEP_PX) resize(1, 1)
+  }
+
+  /** The run is over: off the page, its texture let go of; the context and its programs stay for the next one. */
   const end = () => {
     run++
     canvas.remove()
     dropRead()
     if (page) gl.deleteTexture(page)
     page = null
-    canvas.width = canvas.height = 1
+    letGo()
   }
 
   /** A run begins: the canvas takes the viewport's size, and a crumple, a palette and an air of its own. */
@@ -640,8 +663,7 @@ function createStage() {
     if (run % 2) end()
     link()
     measure(nw, nh, ndpr)
-    canvas.width = Math.round(w * dpr)
-    canvas.height = Math.round(h * dpr)
+    resize(Math.round(w * dpr), Math.round(h * dpr))
     run++
     fire = palette()
     crumple = randomCrumple()
@@ -654,11 +676,11 @@ function createStage() {
 
   /** Draws every pass once, small and out of sight: drivers build the pipeline at the first draw, not at the link, and that must not
    * be the first click's. */
-  const rehearse = (nw: number, nh: number, ndpr: number) => {
+  const rehearse = async (nw: number, nh: number, ndpr: number) => {
     link()
     measure(nw, nh, ndpr)
     if (run % 2 || armed) return // one is on screen (begin and end each count one)
-    canvas.width = canvas.height = 16
+    resize(16, 16)
     const blank = document.createElement('canvas')
     blank.width = blank.height = 4
     blank.getContext('2d')!.fillRect(0, 0, 4, 4)
@@ -671,11 +693,24 @@ function createStage() {
     resetSim()
     if (page) gl.deleteTexture(page)
     page = null
-    canvas.width = canvas.height = 1
+    // the pipelines are being built now, for up to a second: the canvas is left alone until that is done
+    const built = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     gl.flush()
+    while (built && !lost() && gl.getSyncParameter(built, gl.SYNC_STATUS) !== gl.SIGNALED) await new Promise((r) => setTimeout(r, 50))
+    gl.deleteSync(built)
+    await idle()
+    if (run % 2 || armed) return
+    const big = Math.round(w * dpr) * Math.round(h * dpr) > KEEP_PX
+    resize(big ? 1 : Math.round(w * dpr), big ? 1 : Math.round(h * dpr))
   }
 
-  return { canvas, setPage, draw, play, begin, end, rehearse, compiled, lost }
+  document.addEventListener('visibilitychange', () => {
+    if (lost()) return
+    if (document.hidden) letGo(true)
+    else if (ready && !(run % 2) && w && Math.round(w * dpr) * Math.round(h * dpr) <= KEEP_PX) void idle().then(() => run % 2 || resize(Math.round(w * dpr), Math.round(h * dpr)))
+  })
+
+  return { canvas, setPage, draw, play, begin, end, rehearse, compiled, lost, linked: () => ready }
 }
 
 /** The one stage. Made on idle (prewarm), or by the first run if that comes sooner; made again if its context is ever lost. */
@@ -685,11 +720,16 @@ const theStage = () => (stage && !stage.lost() ? stage : (stage = createStage())
 const pixelRatio = () => Math.min(devicePixelRatio || 1, document.documentElement.clientWidth * innerHeight * 9 <= SHEET_PX ? 3 : 2)
 
 /** Gets everything a run needs ready while the page is idle: the context, the programs, the pipelines, the glyphs' font. */
-export async function prewarm(): Promise<void> {
+export function prewarm(): Promise<void> {
+  return (warming ??= warmUp().finally(() => (warming = null)))
+}
+let warming: Promise<void> | null = null
+
+async function warmUp(): Promise<void> {
   const s = theStage()
   await Promise.all([s.compiled(), document.fonts?.load(`500 13px ${mono()}`).catch(() => undefined)])
   await idle()
-  if (s === stage && !s.lost()) s.rehearse(document.documentElement.clientWidth, innerHeight, pixelRatio())
+  if (s === stage && !s.lost()) await s.rehearse(document.documentElement.clientWidth, innerHeight, pixelRatio())
   await idle()
   await prepare()
 }
@@ -734,9 +774,12 @@ const fits = (a: Armed | null): a is Armed =>
   a.y === scrollY &&
   a.path === location.pathname
 
+/** The programs are linked: a run would not wait for the driver. A click that comes sooner navigates without the effect. */
+export const canRun = () => stage !== null && !stage.lost() && stage.linked()
+
 /** Captures the page for a click that is likely. Does nothing while a transition is on screen or a fitting capture is at hand. */
 export function arm(link: Element): void {
-  if (current || (fits(armed) && armed.link === link)) return
+  if (current || !canRun() || (fits(armed) && armed.link === link)) return
   const s = theStage()
   const w = document.documentElement.clientWidth
   const h = innerHeight

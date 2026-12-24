@@ -4,8 +4,9 @@
 // What runs: the visible part of the current page is captured to a texture and laid on a WebGL sheet over the page; React Router
 // renders the destination underneath, shown as soon as it has committed; the sheet crumples in one bouncy drop into a ball while it
 // burns away into rising ASCII, and the overlay goes. Plain left clicks on in-app links to another path, and back and forward
-// (components/site/CardTransitions.tsx); no hash or same-page links, never the first load, never with reduced motion, and any
-// failure falls back to the plain navigation. A navigation while one is burning takes over from it.
+// (components/site/CardTransitions.tsx); no hash or same-page links, never the first load, never with reduced motion, never
+// before the engine is ready (a click does not wait for it), and any failure falls back to the plain navigation. A navigation while
+// one is burning takes over from it.
 import { PAPER_TRANSITION } from './config'
 import './paper.css'
 
@@ -14,7 +15,9 @@ const HOVER_MS = 45
 /** How long a finger does, in which a scroll shows itself. */
 const PRESS_MS = 16
 
-let warmed: Promise<typeof import('./engine')> | null = null
+type Engine = typeof import('./engine')
+let warmed: Promise<Engine> | null = null
+let engine: Engine | null = null
 
 const whenIdle = (fn: () => void, timeout: number) => void ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout }) : setTimeout(fn, Math.min(timeout, 1200)))
 
@@ -40,8 +43,7 @@ export function paperWants(to: string): boolean {
 function warm() {
   if (!warmed) {
     warmed = import('./engine')
-    // a run that comes before this is done still works, it just waits for the rest itself
-    void warmed.then((e) => e.prewarm()).catch(() => undefined)
+    void warmed.then((e) => (engine = e).prewarm()).catch(() => undefined)
   }
   return warmed
 }
@@ -54,10 +56,17 @@ export async function paperNavigate(go: () => Promise<void> | void): Promise<voi
     return go()
   }
   try {
-    const engine = await warm()
-    await engine.runPaper(goOnce)
+    // a click never waits for the engine to load or its shaders to compile: until then it is a plain navigation
+    const e = engine
+    if (!e?.canRun()) {
+      // (loaded but not ready: still compiling, or its context was lost and it is made again)
+      if (e) void e.prewarm().catch(() => undefined)
+      else void warm().catch(() => (warmed = null))
+      return await goOnce()
+    }
+    await e.runPaper(goOnce)
     // ready for a click on the page now up
-    whenIdle(() => void engine.prepare().catch(() => undefined), 1500)
+    whenIdle(() => void e.prepare().catch(() => undefined), 1500)
   } catch (err) {
     if (process.env.NODE_ENV !== 'production') console.warn('[paper] transition failed, plain navigation', err)
     if (!went) await goOnce()
