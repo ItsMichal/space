@@ -20,7 +20,8 @@ import { type Blast, air, embers, seeded, spawn, STEP_MS, step } from './embers'
 import { ASH_FS, EMBER_FS, EMBER_VS, QUAD_VS, SHEET_FS, SHEET_VS } from './shaders'
 import { DROPS, FALL_MS, flickerAt, frameAt, type Frame, randomCrumple, waitingAt } from './timeline'
 
-const MAX_DPR = 2
+/** A sheet this small (a phone's) is drawn at 3 device pixels per CSS pixel, others at 2 at most: the page must not go soft as it lifts. */
+const SHEET_PX = 4.2e6
 /** Cells along the sheet's long side: fine enough that the creases are lines and the paper between them curves. */
 const CELLS = 128
 /** A glyph cell, CSS px (the hero globe's cell). */
@@ -681,7 +682,7 @@ function createStage() {
 let stage: ReturnType<typeof createStage> | null = null
 const theStage = () => (stage && !stage.lost() ? stage : (stage = createStage()))
 
-const pixelRatio = () => Math.min(devicePixelRatio || 1, MAX_DPR)
+const pixelRatio = () => Math.min(devicePixelRatio || 1, document.documentElement.clientWidth * innerHeight * 9 <= SHEET_PX ? 3 : 2)
 
 /** Gets everything a run needs ready while the page is idle: the context, the programs, the pipelines, the glyphs' font. */
 export async function prewarm(): Promise<void> {

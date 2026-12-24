@@ -45,7 +45,7 @@ export function WorldMap({ id }: { id: string }) {
     const el = frame.current
     if (!el) return
     const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    const measure = () => setSize({ w: el.clientWidth, dpr: Math.min(2, window.devicePixelRatio || 1), dark: dark.matches })
+    const measure = () => setSize({ w: el.clientWidth, dpr: Math.min(3, window.devicePixelRatio || 1), dark: dark.matches })
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)

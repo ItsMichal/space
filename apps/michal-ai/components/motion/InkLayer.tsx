@@ -168,7 +168,7 @@ export function InkLayer() {
     host.current = el
     const fit = () => {
       const r = el.getBoundingClientRect()
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = Math.min(3, window.devicePixelRatio || 1)
       size.current = { w: r.width, h: r.height, dpr }
       const c = cv.current!
       c.width = Math.round(r.width * dpr)

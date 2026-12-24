@@ -25,7 +25,7 @@ export function DriftingPetal({ width = 34, className = '', global = false }: { 
     let dpr = 1
     const fit = () => {
       const r = el.getBoundingClientRect()
-      dpr = Math.min(2, window.devicePixelRatio || 1)
+      dpr = Math.min(3, window.devicePixelRatio || 1)
       W = r.width
       H = r.height
       c.width = Math.round(W * dpr)

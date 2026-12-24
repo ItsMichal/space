@@ -99,11 +99,14 @@ export const BACKDROP = {
 
   paper: { light: [0xf4 / 255, 0xf1 / 255, 0xe8 / 255], lightHi: [1, 0.995, 0.975], dark: [0x12 / 255, 0x16 / 255, 0x12 / 255] },
 
-  /** Frame pacing. Idle drift is slow, so it is redrawn rarely; scroll-driven redraws are capped so glass cards with
-   *  backdrop-filter are not invalidated at 60Hz. */
-  fps: { idle: 12, scroll: 30, touchIdle: 5 },
+  /** Frame pacing. Idle drift is slow, so it is redrawn rarely. While the page scrolls it is drawn every frame (it moves with the
+   *  scroll, and at half the rate of the page it visibly stutters). */
+  fps: { idle: 12, touchIdle: 5 },
   lowResDivisor: 6, // soft layers at 1/6 of CSS resolution
-  maxDpr: 1.5,
+  /** The most pixels the canvas may hold; under that it is drawn at the screen's own ratio (lib/crisp.ts). */
+  maxPx: 8e6,
+  /** The tooth's grain, in texels per CSS px: as fine as a whole number of device pixels allows. */
+  toothPerPx: 1.5,
   fadeInMs: 1100,
   /** Static frame used for reduced motion and the baked fallback images (seconds). Outside any shooting star window. */
   staticTime: 37,
