@@ -25,6 +25,8 @@ export type PaintOptions = {
   canvas?: HTMLCanvasElement
   /** The longest wait for pictures fetched again, ms. */
   wait?: number
+  /** Only load and rasterise the pictures the page needs, into the cache a later paint draws from. */
+  dry?: boolean
 }
 
 type Ctx = CanvasRenderingContext2D
@@ -507,7 +509,7 @@ function pseudoBox(el: Element, cs: CSSStyleDeclaration, ps: CSSStyleDeclaration
 /** Paints the page area into a canvas. The canvas is `width * scale` by `height * scale` device px. */
 export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
   const canvas = o.canvas ?? document.createElement('canvas')
-  if (!o.canvas) {
+  if (!o.canvas && !o.dry) {
     canvas.width = Math.round(o.width * o.scale)
     canvas.height = Math.round(o.height * o.scale)
   }
@@ -715,6 +717,10 @@ export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
   }
 
   walk(document.body)
+  if (o.dry) {
+    await Promise.all(waits)
+    return canvas
+  }
   if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, o.wait ?? 1500))])
   ctx.save()
   ctx.setTransform(o.scale, 0, 0, o.scale, -o.x * o.scale, -o.y * o.scale)
