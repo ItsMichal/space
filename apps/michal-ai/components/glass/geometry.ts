@@ -115,10 +115,10 @@ export type SpringConfig = { stiffness: number; damping: number }
 
 /** Geometry following the DOM: critically damped, no overshoot, ~80ms. Slowness lives in the layout transition. */
 export const FOLLOW: SpringConfig = { stiffness: 2200, damping: 2 * Math.sqrt(2200) }
-/** Matched-geometry morphs, materialise, crease decay: viscous, critically damped, settles in about 600ms. */
-export const MORPH: SpringConfig = { stiffness: 49, damping: 2 * Math.sqrt(49) }
+/** Matched-geometry morphs, materialise, crease decay: viscous, critically damped, settles in about 150ms. */
+export const MORPH: SpringConfig = { stiffness: 900, damping: 2 * Math.sqrt(900) }
 /** Press scale: critically damped, soft settle, no wobble. */
-export const PRESS: SpringConfig = { stiffness: 260, damping: 2 * Math.sqrt(260) }
+export const PRESS: SpringConfig = { stiffness: 1600, damping: 2 * Math.sqrt(1600) }
 /** @deprecated kept for imports; identical to PRESS (the design has no bounce). */
 export const BOUNCE: SpringConfig = PRESS
 

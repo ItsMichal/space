@@ -24,7 +24,7 @@
 }
 .seg[data-ready] .seg-thumb {
   opacity: 1;
-  transition: opacity 400ms ease-out;
+  transition: opacity 120ms ease-out;
 }
 .seg-labels {
   position: relative;
@@ -48,7 +48,7 @@
   letter-spacing: -0.005em;
   text-decoration: none;
   -webkit-user-drag: none;
-  transition: color 320ms var(--ui-settle);
+  transition: color 80ms var(--ui-settle);
 }
 .seg-opt[aria-checked='true'],
 .seg-opt[data-hover] {

@@ -98,7 +98,7 @@ export function useStrip(opts: StripOptions) {
         return
       }
       // Retarget from the current value and velocity: an arrow key pressed mid-flight redirects, never restarts.
-      spring.current.configure({ response: by === 'tap' ? 0.62 : 0.5, damping: settleDamping(velocity * o.current.pitch()) })
+      spring.current.configure({ response: by === 'tap' ? 0.26 : 0.3, damping: settleDamping(velocity * o.current.pitch()) })
       spring.current.to(target, velocity)
       emitIndex(target, by)
       kick()
@@ -113,7 +113,7 @@ export function useStrip(opts: StripOptions) {
       const p = spring.current.state.value
       const to = settleIndex(p, -v, o.current.count)
       setActive(true)
-      spring.current.configure({ response: 0.5, damping: reduced() ? 1 : settleDamping(v * pitch) })
+      spring.current.configure({ response: 0.3, damping: reduced() ? 1 : settleDamping(v * pitch) })
       if (reduced()) {
         spring.current.set(to)
         o.current.onFrame(to, 0, false)

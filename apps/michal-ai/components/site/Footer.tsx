@@ -4,7 +4,7 @@ import { profile } from '@/content/profile'
 import { SiteMark } from './SiteMark'
 import './home.css'
 
-const linkCls = 'text-ink-muted transition-colors duration-150 hover:text-accent'
+const linkCls = 'text-ink-muted transition-colors duration-75 hover:text-accent'
 
 export function Footer() {
   return (

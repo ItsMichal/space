@@ -41,9 +41,9 @@ export function SegmentedControl({ options, value, onChange, label, className = 
   const index = Math.max(0, options.findIndex((o) => o.value === value))
 
   const fx = useRef({
-    x: createSpring(0, { response: 0.42, damping: 0.88 }),
-    w: createSpring(0, { response: 0.4, damping: 0.8 }),
-    s: createSpring(0, { response: 0.3, damping: 0.5 }),
+    x: createSpring(0, { response: 0.17, damping: 0.88 }),
+    w: createSpring(0, { response: 0.16, damping: 0.8 }),
+    s: createSpring(0, { response: 0.14, damping: 0.5 }),
     raf: 0,
     last: 0,
     dragging: false,

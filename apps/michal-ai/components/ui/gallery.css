@@ -145,12 +145,12 @@
   transform-origin: center;
   opacity: 0;
   transform: scale(0.6) rotate(-20deg);
-  transition: opacity 220ms ease-in, transform 320ms ease-in;
+  transition: opacity 80ms linear, transform 100ms ease-out;
 }
 .pc-ico[data-on] {
   opacity: 1;
   transform: none;
-  transition: opacity 420ms var(--ui-settle) 80ms, transform 620ms var(--ui-follow) 60ms;
+  transition: opacity 120ms var(--ui-settle), transform 200ms var(--ui-follow);
 }
 
 @media (prefers-reduced-motion: reduce) {

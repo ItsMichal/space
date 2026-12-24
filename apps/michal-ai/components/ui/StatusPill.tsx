@@ -69,7 +69,7 @@ export function StatusSlot({ routeKey }: { routeKey: string }) {
   useEffect(() => {
     if (shown && prev.current && prev.current.key !== shown.key) {
       setLeaving(prev.current)
-      const t = setTimeout(() => setLeaving(null), 420)
+      const t = setTimeout(() => setLeaving(null), 100)
       prev.current = shown
       return () => clearTimeout(t)
     }

@@ -1,7 +1,7 @@
 /* Card to page transitions. Names are set from script (components/site/CardTransitions.tsx), never here, because a
    view-transition-name must be unique in the document. This file only styles the pieces.
-   Motion: 420ms on the app's critically damped settle (the same sampled curve as the nav fold); the rest of the page
-   cross-fades in 320ms with an 8px rise on the arriving page, like the route enter it replaces during a transition. */
+   Motion: 200ms on the app's critically damped settle (the same sampled curve as the nav fold); the rest of the page
+   cross-fades in 160ms with an 8px rise on the arriving page, like the route enter it replaces during a transition. */
 :root {
   --vt-settle: linear(0, 0.2743, 0.5788, 0.7927, 0.8917, 0.9441, 0.9713, 0.9853, 0.9925, 0.9965, 0.9982, 0.9991, 1);
   --vt-fade: cubic-bezier(0.4, 0, 0.2, 1);
@@ -31,25 +31,25 @@ html[data-route-jump] {
      curve, 1 to 0 and 0 to 1. Different timings (the old 180ms fade-out and the delayed 380ms fade-in this replaces) do not sum to
      one, and the page dips toward the background or washes out in the middle. The new page rises 8px as it arrives. */
   ::view-transition-old(root) {
-    animation: vt-out 320ms var(--vt-fade) both;
+    animation: vt-out 160ms var(--vt-fade) both;
   }
   ::view-transition-new(root) {
-    animation: vt-in 320ms var(--vt-fade) both;
+    animation: vt-in 160ms var(--vt-fade) both;
   }
   ::view-transition-group(site-nav) {
-    animation-duration: 320ms;
+    animation-duration: 160ms;
     animation-timing-function: var(--vt-fade);
   }
   ::view-transition-old(site-nav),
   ::view-transition-new(site-nav) {
-    animation-duration: 320ms;
+    animation-duration: 160ms;
     animation-timing-function: var(--vt-fade);
   }
 
   ::view-transition-group(post-img),
   ::view-transition-group(post-title),
   ::view-transition-group(post-surface) {
-    animation-duration: 420ms;
+    animation-duration: 200ms;
     animation-timing-function: var(--vt-settle);
   }
   /* the cover keeps its crop while the box between card and hero changes shape */

@@ -1,5 +1,5 @@
 /* Motion and link styles. Rule: every pattern here has a direct precedent on a professional site (see
-   docs/design-references.md), and nothing bounces or runs on idle. Hover and press are 120-200ms, UI 200-320ms. */
+   docs/design-references.md), and nothing bounces or runs on idle. Hover and press are 60ms, UI 80-200ms: on the first frame a change is already most of the way there. */
 :root {
   --craft-out: cubic-bezier(0.16, 1, 0.3, 1);
   --craft-in: cubic-bezier(0.5, 0, 0.75, 0.2);
@@ -7,7 +7,7 @@
 
 /* ---------- 1. Links ----------
    A plain 1px underline in a quieter ink, offset below the descenders; on hover or focus the colour moves to the accent
-   and the line to full strength (about 150ms). The same pattern as apple.com text links, linear.app and rauno.me. */
+   and the line to full strength (60ms). The same pattern as apple.com text links, linear.app and rauno.me. */
 .link,
 .prose a,
 .hook__link,
@@ -17,8 +17,8 @@
   text-underline-offset: 0.2em;
   text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
   transition:
-    color 150ms var(--ease-out-soft),
-    text-decoration-color 150ms var(--ease-out-soft);
+    color 60ms var(--ease-out-soft),
+    text-decoration-color 60ms var(--ease-out-soft);
 }
 .link:hover,
 .link:focus-visible,
@@ -68,8 +68,8 @@
 }
 
 /* ---------- 2. The rotating line (hero hook) ----------
-   One phrase at a time, and never two at once: the outgoing phrase fades and lifts 8px in 140ms, then (after 160ms) the
-   incoming one rises 8px into place over 320ms. Opacity and transform only, no blur, no tilt, no overshoot. Phrases that
+   One phrase at a time, and never two at once: the outgoing phrase fades and lifts 8px in 80ms, then (after 80ms) the
+   incoming one rises 8px into place over 180ms. Opacity and transform only, no blur, no tilt, no overshoot. Phrases that
    are not current are fully transparent and draw no underline or arrow (their links stay in the accessibility tree, so a
    screen reader still finds every project), so nothing of a stacked neighbour can show under the current phrase. Positions come from data-slot, so every change is a CSS
    transition that retargets from wherever it is (interruptible). Reference: the rotating headline on linear.app and the
@@ -79,8 +79,8 @@
 }
 .hook__item {
   transition:
-    transform 140ms var(--ease-out-soft),
-    opacity 140ms linear;
+    transform 80ms var(--ease-out-soft),
+    opacity 80ms linear;
 }
 .hook__item[data-slot='-1'] {
   opacity: 0;
@@ -94,8 +94,8 @@
   opacity: 1;
   transform: none;
   transition:
-    transform 320ms var(--ease-out-soft) 160ms,
-    opacity 280ms var(--ease-out-soft) 160ms;
+    transform 180ms var(--ease-out-soft) 80ms,
+    opacity 160ms var(--ease-out-soft) 80ms;
 }
 .hook__roll[data-dragging] .hook__item[data-current] {
   transition: none;
@@ -109,14 +109,14 @@
 .hook[data-reduced] .hook__item,
 .hook[data-reduced] .hook__item[data-current] {
   transform: none !important;
-  transition: opacity 300ms linear;
+  transition: opacity 120ms linear;
   transition-delay: 0ms;
 }
 @media (prefers-reduced-motion: reduce) {
   .hook__item,
   .hook__item[data-current] {
     transform: none !important;
-    transition: opacity 300ms linear;
+    transition: opacity 120ms linear;
     transition-delay: 0ms;
   }
 }
@@ -141,12 +141,12 @@
   backdrop-filter: blur(6px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 320ms var(--craft-in);
+  transition: opacity 100ms var(--craft-out);
 }
 .nav-scrim[data-open] {
   opacity: 1;
   pointer-events: auto;
-  transition: opacity 520ms var(--craft-out);
+  transition: opacity 140ms var(--craft-out);
 }
 @media (min-width: 640px) {
   .nav-scrim {
