@@ -1203,7 +1203,7 @@ export class Field {
     const wy1 = Math.ceil((maxY + PAD_SURFACE) / q) * q
     const ww = wx1 - wx0
     const wh = wy1 - wy0
-    let dpr = Math.min(env.dpr, 2)
+    let dpr = Math.min(env.dpr, 3)
     const maxPx = env.coarse ? 1.1e6 : 2.2e6
     while (ww * wh * dpr * dpr > maxPx && dpr > 0.6) dpr *= 0.85
     const wpx = Math.max(1, Math.round(ww * dpr))

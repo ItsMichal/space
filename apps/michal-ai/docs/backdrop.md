@@ -40,7 +40,7 @@ Layers, back to front, in one canvas and one WebGL2 context:
 5. Static paper grain on top.
 
 Render path: pass 1 draws layers 1 to 3 plus the glyph density at 1/6 resolution into a texture; pass 2 composites at device
-resolution (DPR capped at 1.5) with the glyph SDFs, lensing and grain. Soft layers are cheap and smooth at 1/6; glyphs need
+resolution (the screen's own DPR, within `maxPx`: `lib/crisp.ts`) with the glyph SDFs, lensing and grain. Soft layers are cheap and smooth at 1/6; glyphs need
 device pixels, so they are drawn in the full-resolution pass. Both passes are one context and one `requestAnimationFrame` loop.
 
 ## Glass lensing
@@ -97,7 +97,7 @@ See the file for the current values; the important ones:
 | `lens.*` | edge band, bend, magnification, channel split, rim width and strength |
 | `parallax.*` | fraction of page scroll per layer |
 | `fps.idle / scroll` | redraw rates: 12 idle, 30 while scrolling with no glass on screen (60 with glass) |
-| `lowResDivisor`, `maxDpr` | 6, 1.5 |
+| `lowResDivisor`, `maxPx` | 6, 8e6 |
 
 ## Contrast
 
@@ -174,8 +174,8 @@ What it is now (`backdrop/tooth.ts`, `config.tooth`): one tileable 1024px 8-bit 
 everywhere), three scales in one channel: per-pixel grain (triangular distribution), soft mottle 30 to 70px across, and about 420
 short faint fibres (mostly darker, some lighter). Mean exactly 0.5, so the paper's average colour does not change. The composite pass
 fetches it with `texelFetch`, one texel per canvas pixel, in screen space (glass lensing does not bend it), at amplitude 0.075 (light)
-and 0.06 (dark) peak to peak. It is static: no animation, no shimmer; it is a fixed sheet, so no moire at any DPR (the canvas is capped at
-DPR 1.5, so on 2x and 3x screens the grain is a little softer than a single device pixel). On iOS the canvas is translated by the
+and 0.06 (dark) peak to peak. It is static: no animation, no shimmer; it is a fixed sheet, so no moire at any DPR (a texel covers a whole
+number of device pixels: one at DPR 1 and 2, two at 3). On iOS the canvas is translated by the
 compositor for parallax; that offset is rounded to whole device pixels so the grain is not resampled mid-scroll. The old CSS noise tile
 still shows in the no-WebGL fallback.
 

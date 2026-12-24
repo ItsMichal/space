@@ -1,3 +1,4 @@
+import { crispDpr } from '@/lib/crisp'
 import { BACKDROP as C, BACKDROP_DRAW, PIGMENT } from './config'
 import { makeTooth, TOOTH_SIZE } from './tooth'
 import { FS_COMP, FS_LOW, NB, NL, VERT } from './shaders'
@@ -10,14 +11,13 @@ export type EngineHooks = {
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
 
 const UNIFORMS_LOW = ['uLow', 'uView', 'uUnit', 'uT', 'uScrollB', 'uScrollR', 'uRepeat', 'uWarp', 'uCut', 'uWarm', 'uFloorL', 'uCeilD', 'uGlowD', 'uDark', 'uBlob[0]', 'uPig[0]', 'uPaperL', 'uPaperHi', 'uPaperD', 'uRay', 'uRayD', 'uDens']
-const UNIFORMS_COMP = ['uLowTex', 'uRes', 'uDpr', 'uCell', 'uOff', 'uT', 'uDark', 'uGlyphOn', 'uShootOn', 'uInkL', 'uInkD', 'uMax', 'uDensity', 'uTwinkle', 'uConst', 'uGrain', 'uTooth', 'uToothA', 'uThin', 'uShoot', 'uLens[0]', 'uLensR[0]', 'uLensN', 'uLensP', 'uRim']
+const UNIFORMS_COMP = ['uLowTex', 'uRes', 'uDpr', 'uCell', 'uOff', 'uT', 'uDark', 'uGlyphOn', 'uShootOn', 'uInkL', 'uInkD', 'uMax', 'uDensity', 'uTwinkle', 'uConst', 'uGrain', 'uTooth', 'uToothA', 'uToothPx', 'uThin', 'uShoot', 'uLens[0]', 'uLensR[0]', 'uLensN', 'uLensP', 'uRim']
 
 /**
  * Page backdrop: one fixed canvas, one WebGL2 context, two passes. Returns a disposer.
  *  - soft layers (blobs, rays, glyph density) at 1/6 resolution into a texture,
  *  - composite at device resolution (capped DPR 2) with the glyph field, glass lensing and grain.
- * Pacing: idle redraws at fps.idle, scroll redraws at fps.scroll (fps.scrollLens while glass rects are on screen so the rim
- * stays glued to the card), nothing while the tab is hidden. Reduced motion draws one static frame. No per-frame allocation.
+ * Pacing: idle redraws at fps.idle, a redraw every frame while the page scrolls (it moves with the scroll), nothing while the tab is hidden. Reduced motion draws one static frame. No per-frame allocation.
  */
 export function createBackdrop(canvas: HTMLCanvasElement, hooks: EngineHooks): () => void {
   const qs = new URLSearchParams(location.search)
@@ -206,9 +206,9 @@ export function createBackdrop(canvas: HTMLCanvasElement, hooks: EngineHooks): (
   }
   const sizeTargets = () => {
     if (!gl) return
-    dpr = Math.min(window.devicePixelRatio || 1, C.maxDpr)
     cssW = Math.max(1, canvas.clientWidth)
     cssH = Math.max(1, canvas.clientHeight)
+    dpr = crispDpr(cssW, cssH, C.maxPx)
     const w = Math.round(cssW * dpr)
     const h = Math.round(cssH * dpr)
     if (canvas.width !== w || canvas.height !== h) {
@@ -306,6 +306,7 @@ export function createBackdrop(canvas: HTMLCanvasElement, hooks: EngineHooks): (
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform1i(b.uTooth, 1)
     gl.uniform1f(b.uToothA, bake && !glyphsOn ? 0 : C.tooth.light + (C.tooth.dark - C.tooth.light) * darkNow)
+    gl.uniform1i(b.uToothPx, Math.max(1, Math.round(dpr / C.toothPerPx)))
     gl.uniform2f(b.uRes, canvas.width, canvas.height)
     gl.uniform1f(b.uDpr, dpr)
     gl.uniform1f(b.uCell, cell)
@@ -386,7 +387,7 @@ export function createBackdrop(canvas: HTMLCanvasElement, hooks: EngineHooks): (
       return
     }
     const scrolling = !reduced && Math.abs(window.scrollY - lastScrollY) > 0.5
-    const interval = reduced ? Infinity : 1000 / (scrolling ? (lensN > 0 ? 60 : C.fps.scroll) : C.fps.idle)
+    const interval = reduced ? Infinity : scrolling ? 0 : 1000 / C.fps.idle
     if (!needsDraw && now - lastDraw < interval - 3) return
     if (needsDraw || !reduced) {
       needsDraw = false

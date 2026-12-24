@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { crispDpr } from '@/lib/crisp'
 import { positionEcef } from '@/lib/starlink/orbit.mjs'
 import { loadLand, type Ring } from './globe/data'
 import { loadStarlinkWithIds, type Identities, type Packed } from './globe/starlink'
@@ -51,11 +52,16 @@ const LIGHT = (() => {
 const MIN_ELEV = Math.sin((25 * Math.PI) / 180)
 const STRAND_POINTS = 14
 const STRAND_ITER = 3
+/** Left alone, the field is drawn (and its strands stepped) at this rate: everything in it sits on a grid and moves slowly. */
 const FRAME_MS = 1000 / 32
+/** For this long after the pointer moves it is drawn at the display's own rate, so what follows the pointer keeps up with it. */
+const LIVE_MS = 1200
+/** The most pixels the canvas holds; under that it is drawn at the screen's resolution. */
+const MAX_PX = 6e6
 const CALLOUT_MS = 5200
 /** CSS px at the top of the viewport kept clear for the fixed nav bar. */
 const NAV_CLEAR = 72
-const POS_SLICE = 1600 // satellites re-propagated per frame
+const POS_PER_S = 1600 * 32 // satellites re-propagated per second, a slice each frame
 const REST = { u: 0.12, v: -0.34 }
 /** Under the figure's greeting, where to find him. */
 const CONTACT = [
@@ -164,6 +170,8 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     let raf = 0
     let last = 0
     let lastDraw = 0
+    // time the strands have yet to be stepped through, ms
+    let lag = 0
     let active = false
     const term = { u: REST.u, v: REST.v, tu: REST.u, tv: REST.v, lastSet: -1e9, userSet: false }
     const ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, t: 0, inside: false, hover: false, down: null as null | { x: number; y: number; t: number; id: number } }
@@ -270,7 +278,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       box = el.clientWidth
       if (!box) return false
       W = box * SCALE
-      dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3, 2000 / W))
+      dpr = crispDpr(W, W, MAX_PX)
       ch = Math.max(9, Math.min(13, Math.round(box / 64)))
       cw = ch * 0.62
       cols = Math.ceil(W / cw)
@@ -333,6 +341,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       sShade = Float32Array.from(subShade)
       sLat = Int32Array.from(subLat)
       sLon = Float32Array.from(subLon)
+      clearings.clear()
       dimT = new Float32Array(cols * rows).fill(1)
       dimC = new Float32Array(cols * rows).fill(1)
       stats.cells = eIdx.length
@@ -344,10 +353,42 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     // ---- text clearing: cells near the hero's glyphs fade, so the text stays readable over the field ----
     // Every glyph is drawn at its real position into a small offscreen canvas (S px per cell) with a blurred halo, and each
     // cell fades by the coverage there, so the clearing follows the letter shapes. Line boxes would clear whole rectangles.
+    // Measured once per phrase and layout: it reads every letter's box and blurs it, tens of ms on a phone, and the phrases come round.
+    const clearings = new Map<string, Float32Array<ArrayBuffer>>()
+    /** What a clearing depends on: the hero text, where it is on the canvas, and whether its fonts are in. */
+    const textKey = (cr: DOMRect) => {
+      const parts: string[] = [`${document.fonts?.status} ${marksReady}`]
+      const at = (e: Element | null | undefined) => {
+        if (!e) return
+        const r = e.getBoundingClientRect()
+        parts.push(`${e.textContent} ${Math.round(r.left - cr.left)} ${Math.round(r.top - cr.top)} ${Math.round(r.width)} ${Math.round(r.height)}`)
+      }
+      document.querySelectorAll('[data-hero-text]').forEach((t) => {
+        const live = t.querySelector('[data-hook]')
+        at(live ? live.querySelector('.hook__stem') : t)
+        if (live) at(live.querySelector('.hook__item[data-current] .hook__link'))
+      })
+      at(document.getElementById('work-h'))
+      return parts.join('|')
+    }
+    let marksReady = 0
     const measureText = (instant = false) => {
       if (!cols) return
       const cr = cv.getBoundingClientRect()
       const k = W / (cr.width || 1) // CSS px -> canvas units
+      const key = textKey(cr)
+      const known = clearings.get(key)
+      if (known?.length === dimT.length) {
+        if (known !== dimT) {
+          dimT = known
+          dimSettled = false
+        }
+        if (instant) dimC.set(dimT)
+        return
+      }
+      dimT = new Float32Array(cols * rows).fill(1)
+      if (clearings.size > 24) clearings.clear()
+      clearings.set(key, dimT)
       const S = 3
       const mc = document.createElement('canvas')
       mc.width = cols * S
@@ -395,7 +436,10 @@ export function HeroAscii({ className = '' }: { className?: string }) {
         } else add(t)
       })
       add(document.getElementById('work-h'))
-      drawHeroMarks(g, cr.left, cr.top, k, () => measureText())
+      drawHeroMarks(g, cr.left, cr.top, k, () => {
+        marksReady++
+        measureText()
+      })
       const px = g.getImageData(0, 0, mc.width, mc.height).data
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -498,11 +542,11 @@ export function HeroAscii({ className = '' }: { className?: string }) {
     }
     const shellR = (r: number) => SHELL[0] + (SHELL[1] - SHELL[0]) * Math.max(0, Math.min(1, (r - 1.045) / 0.05))
 
-    const refreshPositions = (all: boolean) => {
+    const refreshPositions = (all: boolean, dt = 0) => {
       if (!sat) return
       const n = sat.count
       const tSec = Date.now() / 1000
-      const m = all ? n : Math.min(n, POS_SLICE)
+      const m = all ? n : Math.min(n, Math.ceil(POS_PER_S * dt))
       for (let k = 0; k < m; k++) {
         const i = posCursor
         const p = positionEcef(sat.data, i, sat.refEpoch, tSec)
@@ -600,24 +644,35 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       }
     }
 
-    const drawStrand = (s: Strand, grow: number) => {
+    const lineX = new Float32Array(STRAND_POINTS)
+    const lineY = new Float32Array(STRAND_POINTS)
+    /** `part`: how far it is from the last physics step but one to the last; its ends are where they are now. */
+    const drawStrand = (s: Strand, grow: number, part: number, x0: number, y0: number, x1: number, y1: number) => {
       const a = atlas.accent
       if (!a) return
       const n = STRAND_POINTS
+      for (let k = 0; k < n; k++) {
+        lineX[k] = s.ox[k] + (s.px[k] - s.ox[k]) * part
+        lineY[k] = s.oy[k] + (s.py[k] - s.oy[k]) * part
+      }
+      lineX[0] = x0
+      lineY[0] = y0
+      lineX[n - 1] = x1
+      lineY[n - 1] = y1
       let total = 0
-      for (let k = 0; k < n - 1; k++) total += Math.hypot(s.px[k + 1] - s.px[k], s.py[k + 1] - s.py[k])
+      for (let k = 0; k < n - 1; k++) total += Math.hypot(lineX[k + 1] - lineX[k], lineY[k + 1] - lineY[k])
       const step = cw * 1.25
       const limit = total * grow
       let acc = step * 0.9
       let walked = 0
       for (let k = 0; k < n - 1 && walked < limit; k++) {
-        const dx = s.px[k + 1] - s.px[k]
-        const dy = s.py[k + 1] - s.py[k]
+        const dx = lineX[k + 1] - lineX[k]
+        const dy = lineY[k + 1] - lineY[k]
         const L = Math.hypot(dx, dy)
         const g = strokeGlyph(dx, dy)
         while (acc <= L && walked + acc < limit) {
-          const x = s.px[k] + (dx * acc) / L
-          const y = s.py[k] + (dy * acc) / L
+          const x = lineX[k] + (dx * acc) / L
+          const y = lineY[k] + (dy * acc) / L
           const end = Math.min(1, (total - walked - acc) / (step * 1.2))
           ctx.globalAlpha = Math.min(1, A * 2.1 * s.alpha * dimAt(x, y) * Math.max(0, end))
           glyph(ctx, a, g, x, y)
@@ -1020,7 +1075,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
       const g = fromView(term.u, term.v)
 
       if (sat) {
-        if (!reduced) refreshPositions(false)
+        if (!reduced) refreshPositions(false, dt)
         const n = sat.count
         const cnt = Math.ceil(n / stride)
         if (sx.length !== cnt) {
@@ -1069,6 +1124,11 @@ export function HeroAscii({ className = '' }: { className?: string }) {
           const j = c / stride
           strands.push(newStrand(c, tx, ty, sx[j], sy[j], now))
         }
+        // the strands' physics takes fixed steps, however often it is drawn; between two of them they are drawn part of the way
+        lag = Math.min(lag + dt * 1000, FRAME_MS * 3)
+        const steps = Math.floor(lag / FRAME_MS)
+        lag -= steps * FRAME_MS
+        const part = lag / FRAME_MS
         for (let k = strands.length - 1; k >= 0; k--) {
           const s = strands[k]
           s.alpha = reduced ? (s.dying ? 0 : 1) : Math.max(0, Math.min(1, s.alpha + (s.dying ? -dt * 4 : dt * 3)))
@@ -1077,13 +1137,13 @@ export function HeroAscii({ className = '' }: { className?: string }) {
             continue
           }
           const j = s.sat / stride
-          if (!reduced) stepStrand(s, tx, ty, sx[j], sy[j], dt)
+          if (!reduced) for (let q = 0; q < steps; q++) stepStrand(s, tx, ty, sx[j], sy[j], FRAME_MS / 1000)
           else {
             const fresh = newStrand(s.sat, tx, ty, sx[j], sy[j], now)
             s.px = fresh.px
             s.py = fresh.py
           }
-          drawStrand(s, reduced ? 1 : Math.min(1, (now - s.born) / 450))
+          drawStrand(s, reduced ? 1 : Math.min(1, (now - s.born) / 450), reduced ? 1 : part, tx, ty, sx[j], sy[j])
         }
         stats.strands = strands.length
 
@@ -1132,7 +1192,7 @@ export function HeroAscii({ className = '' }: { className?: string }) {
 
     const loop = (now: number) => {
       raf = 0
-      if (now - lastDraw >= FRAME_MS - 2) {
+      if (now - ptr.t < LIVE_MS || now - lastDraw >= FRAME_MS - 2) {
         lastDraw = now
         frame(now)
       }

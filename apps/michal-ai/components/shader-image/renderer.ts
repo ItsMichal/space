@@ -257,7 +257,7 @@ export class ShaderRenderer {
     const gl = this.gl
     const vw = window.innerWidth
     const vh = window.innerHeight
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
     const bw = Math.round(vw * dpr)
     const bh = Math.round(vh * dpr)
     if (this.canvas.width !== bw || this.canvas.height !== bh || this.dpr !== dpr) {
