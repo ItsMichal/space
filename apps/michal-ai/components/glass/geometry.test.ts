@@ -136,11 +136,11 @@ describe('springs (Designing Fluid Interfaces)', () => {
       expect(springSettled(s, 100, 0.05)).toBe(true)
     }
   })
-  it('morph settles in about 600-900ms, viscous but not sluggish', () => {
+  it('morph settles in under a quarter of a second, without being instant', () => {
     const { trace } = run(MORPH, 0, 1)
     const settledAt = trace.findIndex((x, i) => trace.slice(i).every((y) => Math.abs(y - 1) < 0.02)) / 120
-    expect(settledAt).toBeGreaterThan(0.45)
-    expect(settledAt).toBeLessThan(1.0)
+    expect(settledAt).toBeGreaterThan(0.08)
+    expect(settledAt).toBeLessThan(0.25)
   })
   it('damping 0.85 gives a hint of bounce, 1.0 none', () => {
     expect(run(springFor(0.5, 0.85), 0, 100).peak).toBeGreaterThan(100.2)
@@ -148,12 +148,12 @@ describe('springs (Designing Fluid Interfaces)', () => {
   })
   it('retargeting carries velocity: no snap, no discontinuity', () => {
     const s: Spring = { x: 0, v: 0 }
-    for (let i = 0; i < 20; i++) stepSpring(s, 100, MORPH, 1 / 120)
+    for (let i = 0; i < 5; i++) stepSpring(s, 100, MORPH, 1 / 120)
     const x0 = s.x
     const v0 = s.v
     expect(v0).toBeGreaterThan(0)
     stepSpring(s, 0, MORPH, 1 / 120) // reverse mid-flight
-    expect(Math.abs(s.x - x0)).toBeLessThan(2)
+    expect(Math.abs(s.x - x0)).toBeLessThan((v0 / 120) * 1.01) // no further than it was already going
     expect(s.v).toBeLessThan(v0 + 1e-9) // decelerates smoothly rather than jumping
   })
   it('projects momentum and rubber-bands past limits', () => {

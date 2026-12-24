@@ -2,7 +2,7 @@
   text-decoration-line: underline;
   text-decoration-color: var(--hairline);
   text-underline-offset: 0.2em;
-  transition: text-decoration-color 240ms, color 240ms;
+  transition: text-decoration-color 60ms, color 60ms;
 }
 .pv-link:hover {
   text-decoration-color: currentColor;
@@ -16,7 +16,7 @@
   /* Folded: it leaves quicker and without overshoot (a critically damped fold back into the link). */
   opacity: 0;
   transform: translate3d(calc(var(--ox, 0px) * -0.04), -8px, 0) scale(0.84, 0.7);
-  transition: opacity 280ms var(--craft-in, ease-in), transform 460ms var(--craft-in, ease-in);
+  transition: opacity 90ms linear, transform 120ms var(--craft-out, ease-out);
   pointer-events: none;
 }
 .pv[data-vis] {
@@ -24,7 +24,7 @@
   transform: none;
   pointer-events: auto;
   /* Open: grows out of the link with a hair of overshoot; opacity leads. */
-  transition: opacity 500ms var(--ui-settle), transform 900ms var(--ui-follow);
+  transition: opacity 120ms var(--ui-settle), transform 200ms var(--ui-follow);
 }
 .pv[data-above] {
   transform-origin: var(--ox, 50%) 100%;
@@ -80,6 +80,6 @@
   .pv[data-above],
   .pv[data-vis] {
     transform: none;
-    transition: opacity 160ms linear;
+    transition: opacity 100ms linear;
   }
 }

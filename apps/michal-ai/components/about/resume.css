@@ -19,7 +19,7 @@
   background: var(--ink);
   color: var(--paper-raised);
   text-decoration: none;
-  transition: background-color 150ms var(--ease-out-soft);
+  transition: background-color 60ms var(--ease-out-soft);
 }
 .rs-btn:hover {
   background: color-mix(in srgb, var(--ink) 82%, var(--accent));

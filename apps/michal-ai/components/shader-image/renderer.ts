@@ -130,7 +130,7 @@ export class ShaderRenderer {
       frame,
       img,
       opts,
-      spring: createSpring(0, { response: 1.1, damping: 1 }),
+      spring: createSpring(0, { response: 0.4, damping: 1 }),
       tex: null,
       texSrc: '',
       near: false,
@@ -298,7 +298,7 @@ export class ShaderRenderer {
         item.lastTarget = target
       }
       const speed = Math.max(0.2, o.speed ?? 1)
-      item.spring.configure({ response: 1.1 / speed, damping: 1 })
+      item.spring.configure({ response: 0.4 / speed, damping: 1 })
       const s = item.spring.step(dt)
       if (!isSettled(s)) moving = true
       else item.spring.set(s.target)

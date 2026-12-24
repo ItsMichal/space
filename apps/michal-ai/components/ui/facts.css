@@ -30,7 +30,7 @@
   text-decoration: underline;
   text-decoration-color: var(--hairline);
   text-underline-offset: 0.2em;
-  transition: color 240ms, text-decoration-color 240ms;
+  transition: color 60ms, text-decoration-color 60ms;
 }
 .fr dd a:hover {
   color: var(--accent);

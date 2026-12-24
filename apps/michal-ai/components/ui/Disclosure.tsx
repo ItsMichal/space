@@ -69,7 +69,7 @@ export function Disclosure({ summary, children, defaultOpen = false }: { summary
       if (next && box.current) box.current.style.height = 'auto'
       return
     }
-    s.configure(next ? { response: 0.55, damping: 0.9 } : { response: 0.45, damping: 1 })
+    s.configure(next ? { response: 0.2, damping: 0.92 } : { response: 0.16, damping: 1 })
     s.to(next ? 1 : 0)
     if (!raf.current) {
       last.current = performance.now()

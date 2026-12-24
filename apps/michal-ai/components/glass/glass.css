@@ -63,7 +63,7 @@
 
 /* flip glyphs with the glass tone (opt-in via adaptiveText) */
 .glass[data-glass-adaptive-text] {
-  transition: color 200ms linear;
+  transition: color 80ms linear;
 }
 .glass[data-glass-adaptive-text][data-glass-tone='dark'] {
   color: var(--glass-fg-on-dark);
@@ -100,8 +100,8 @@
    Direct manipulation, so it is quick. The glass surface changes size ONCE, on the tap: the engine rebuilds its refraction
    map whenever the surface resizes, so animating the height (the old 460ms grid-rows transition) meant a rebuild on
    every frame, which is what made the menu feel slow. Instead the rows carry the motion, on a critically damped spring
-   (no bounce, short tail, usable in about 200ms): opacity and an 8px rise from the hinge, 24ms apart (capped at five, so the
-   whole stagger is under 120ms), compositor-only, no blur, no 3D. Closing fades the rows first, then drops the surface.
+   (no bounce, short tail, usable in about 60ms): opacity and an 8px rise from the hinge, 8ms apart (capped at five, so the
+   whole stagger is 40ms), compositor-only, no blur, no 3D. Closing fades the rows first, then drops the surface.
    Everything is a transition, so toggling mid-flight reverses from the current value. */
 .glass-fold__panel {
   --fold-open: linear(0, 0.2743, 0.5788, 0.7927, 0.8917, 0.9441, 0.9713, 0.9853, 0.9925, 0.9965, 0.9982, 0.9991, 1);
@@ -110,8 +110,8 @@
   grid-template-rows: 0fr;
   visibility: hidden;
   transition:
-    grid-template-rows 0s linear 130ms,
-    visibility 0s linear 130ms;
+    grid-template-rows 0s linear 70ms,
+    visibility 0s linear 70ms;
 }
 .glass-fold__panel[data-open] {
   grid-template-rows: 1fr;
@@ -130,15 +130,15 @@
   opacity: 0;
   transform: translate3d(0, -8px, 0);
   transition:
-    opacity 120ms linear,
-    transform 180ms var(--fold-close);
+    opacity 60ms linear,
+    transform 80ms var(--fold-close);
 }
 .glass-fold__panel[data-open] .glass-fold-item {
   opacity: 1;
   transform: none;
   transition:
-    opacity 180ms var(--fold-open) calc(min(var(--i, 0), 5) * 24ms),
-    transform 270ms var(--fold-open) calc(min(var(--i, 0), 5) * 24ms);
+    opacity 100ms var(--fold-open) calc(min(var(--i, 0), 5) * 8ms),
+    transform 140ms var(--fold-open) calc(min(var(--i, 0), 5) * 8ms);
 }
 
 @media (prefers-reduced-motion: reduce) {

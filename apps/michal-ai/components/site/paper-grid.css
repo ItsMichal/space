@@ -29,7 +29,7 @@
     url('/backdrop/blobs-light.webp');
   background-size: 24px 24px, 37px 37px, cover;
   background-position: 0 0, 0 0, 50% 0;
-  transition: opacity 1100ms ease;
+  transition: opacity 240ms ease;
 }
 .paper-grid__css::before {
   content: '';
@@ -45,7 +45,7 @@
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 1100ms ease;
+  transition: opacity 240ms ease;
 }
 .paper-grid__gl[data-still] {
   /* iOS WebKit: taller than the layer by 480px (240 each side, see config.ts stillPad) so the parallax can be a compositor

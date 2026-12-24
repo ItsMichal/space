@@ -31,8 +31,8 @@ const R = D / 2
 const REST_SPAN = D * 2.7 - D
 const Y = 17
 // Same two-edge springs as components/motion/StretchPill: the edge nearest the destination leads, the other is dragged.
-const LEAD: SpringConfig = { response: 0.36, damping: 0.78 }
-const TRAIL: SpringConfig = { response: 0.66, damping: 0.94 }
+const LEAD: SpringConfig = { response: 0.16, damping: 0.78 }
+const TRAIL: SpringConfig = { response: 0.28, damping: 0.94 }
 const f = (n: number) => Math.round(n * 100) / 100
 
 /**

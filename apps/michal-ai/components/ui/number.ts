@@ -17,7 +17,7 @@ export function rollDigits(text: string, travel = 3): RollColumn[] {
     const steps = travel + (k % 2)
     const strip: number[] = []
     for (let s = steps; s >= 0; s--) strip.push((((end - s) % 10) + 10) % 10)
-    out.push({ kind: 'digit', strip, delay: k * 140 })
+    out.push({ kind: 'digit', strip, delay: k * 40 })
     k++
   }
   return out

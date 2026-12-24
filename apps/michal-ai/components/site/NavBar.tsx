@@ -21,8 +21,8 @@ function MenuIcon({ open }: { open: boolean }) {
   // two bars that cross into an x
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
-      <path d="M4 7h12" style={{ transformOrigin: '10px 10px', transition: 'transform 260ms cubic-bezier(.2,.8,.2,1)', transform: open ? 'translateY(3px) rotate(45deg)' : 'none' }} />
-      <path d="M4 13h12" style={{ transformOrigin: '10px 10px', transition: 'transform 260ms cubic-bezier(.2,.8,.2,1)', transform: open ? 'translateY(-3px) rotate(-45deg)' : 'none' }} />
+      <path d="M4 7h12" style={{ transformOrigin: '10px 10px', transition: 'transform 140ms cubic-bezier(.2,.8,.2,1)', transform: open ? 'translateY(3px) rotate(45deg)' : 'none' }} />
+      <path d="M4 13h12" style={{ transformOrigin: '10px 10px', transition: 'transform 140ms cubic-bezier(.2,.8,.2,1)', transform: open ? 'translateY(-3px) rotate(-45deg)' : 'none' }} />
     </svg>
   )
 }
@@ -83,7 +83,7 @@ export function NavBar({ previews }: { previews?: { work: MenuPreview[]; writing
   const close = useCallback(() => setOpen(false), [])
 
   const linkClass = (current: boolean) =>
-    `flex min-h-[44px] items-center rounded-sm text-body-strong transition-colors duration-150 hover:text-ink ${current ? 'text-ink' : 'text-ink-muted'}`
+    `flex min-h-[44px] items-center rounded-sm text-body-strong transition-colors duration-75 hover:text-ink ${current ? 'text-ink' : 'text-ink-muted'}`
 
   return (
     <>

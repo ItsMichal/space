@@ -35,7 +35,7 @@
 }
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .nr-strip {
-    animation: nr-roll 1500ms var(--ui-follow) both paused;
+    animation: nr-roll 600ms var(--ui-follow) both paused;
     animation-delay: var(--d);
   }
   .nr--in .nr-strip {

@@ -10,8 +10,8 @@ import './preview.css'
 
 export type PreviewData = { title: string; description: string; image?: string; meta?: string }
 
-const DWELL = 480
-const LONG_PRESS = 460
+const DWELL = 90
+const LONG_PRESS = 320
 
 /**
  * An internal link with a small glass preview. Pointers: after a short dwell the card grows out of the link along a
@@ -47,7 +47,7 @@ export function PreviewLink({ href, preview, children }: { href: string; preview
     clear()
     timer.current = setTimeout(fn, ms)
   }
-  const hide = useCallback((ms = 160) => {
+  const hide = useCallback((ms = 90) => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setOpen(false), ms)
   }, [])
@@ -84,7 +84,7 @@ export function PreviewLink({ href, preview, children }: { href: string; preview
       }
     }
     setVis(false)
-    const t = setTimeout(() => setMounted(false), 520)
+    const t = setTimeout(() => setMounted(false), 140)
     return () => clearTimeout(t)
   }, [open])
 
