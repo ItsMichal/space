@@ -27,7 +27,21 @@ export type PaintOptions = {
   wait?: number
   /** Only load and rasterise the pictures the page needs, into the cache a later paint draws from. */
   dry?: boolean
+  /** Paint a little at a time between frames instead of in one go. */
+  slices?: Slices
 }
+
+export type Slices = {
+  /** The longest it runs before it lets a frame through, ms. */
+  ms: number
+  /** Asked after every pause: false gives up, because the page has moved or changed. */
+  alive: () => boolean
+  /** Filled in: how long it really ran, without the pauses, ms. */
+  spent: number
+}
+
+/** After the next frame has been drawn. */
+const afterFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)))
 
 type Ctx = CanvasRenderingContext2D
 type Step = (ctx: Ctx) => void
@@ -506,8 +520,23 @@ function pseudoBox(el: Element, cs: CSSStyleDeclaration, ps: CSSStyleDeclaration
   return borderBox({ left: left + x, top: top + y, width: pw, height: ph }, ps)
 }
 
-/** Paints the page area into a canvas. The canvas is `width * scale` by `height * scale` device px. */
-export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
+/**
+ * Paints the page area into a canvas. The canvas is `width * scale` by `height * scale` device px. In slices it can be given up
+ * half way: null.
+ */
+export async function paintPage(o: PaintOptions & { slices: Slices }): Promise<HTMLCanvasElement | null>
+export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement>
+export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement | null> {
+  const { slices } = o
+  let began = performance.now()
+  const late = () => !!slices && performance.now() - began > slices.ms
+  /** Lets a frame through; false when the paint is to be given up. */
+  const pause = async (s: Slices) => {
+    s.spent += performance.now() - began
+    await afterFrame()
+    began = performance.now()
+    return s.alive()
+  }
   const canvas = o.canvas ?? document.createElement('canvas')
   if (!o.canvas && !o.dry) {
     canvas.width = Math.round(o.width * o.scale)
@@ -640,7 +669,8 @@ export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
     })
   }
 
-  function children(el: Element, cs: CSSStyleDeclaration) {
+  // The two that go down the tree are generators: they yield when their time is up, so never without `slices`.
+  function* children(el: Element, cs: CSSStyleDeclaration): Generator<void, void, void> {
     const below: [number, Element][] = []
     const flow: (Element | Text)[] = []
     const layered: Element[] = []
@@ -660,21 +690,22 @@ export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
       }
     }
     const byZ = (a: [number, Element], b: [number, Element]) => a[0] - b[0]
-    for (const [, e] of below.sort(byZ)) walk(e)
+    for (const [, e] of below.sort(byZ)) yield* walk(e)
     for (const n of flow) {
       if (n instanceof Text) {
         if (cs.visibility === 'visible') steps.push(...textSteps(n, el, cs, ctx, area))
-      } else walk(n)
+      } else yield* walk(n)
     }
-    for (const e of layered) walk(e)
-    for (const [, e] of above.sort(byZ)) walk(e)
+    for (const e of layered) yield* walk(e)
+    for (const [, e] of above.sort(byZ)) yield* walk(e)
   }
 
-  function walk(el: Element) {
+  function* walk(el: Element): Generator<void, void, void> {
     if (NEVER.has(el.tagName)) return
+    if (late()) yield
     const cs = getComputedStyle(el)
     if (cs.display === 'none' || o.skip?.(el, cs)) return
-    if (cs.display === 'contents') return children(el, cs)
+    if (cs.display === 'contents') return yield* children(el, cs)
     const r = el.getBoundingClientRect()
     if (!meets(r)) return
     const op = Number(cs.opacity)
@@ -709,22 +740,27 @@ export async function paintPage(o: PaintOptions): Promise<HTMLCanvasElement> {
           c.clip()
         })
       pseudo(el, cs, r, '::before')
-      children(el, cs)
+      yield* children(el, cs)
       pseudo(el, cs, r, '::after')
       if (clips) steps.push((c) => c.restore())
     }
     steps.push((c) => c.restore())
   }
 
-  walk(document.body)
+  for (const going = walk(document.body); !going.next().done; ) if (slices && !(await pause(slices))) return null
   if (o.dry) {
     await Promise.all(waits)
     return canvas
   }
   if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, o.wait ?? 1500))])
+  if (slices && waits.length && !(await pause(slices))) return null
   ctx.save()
   ctx.setTransform(o.scale, 0, 0, o.scale, -o.x * o.scale, -o.y * o.scale)
-  for (const s of steps) s(ctx)
+  for (const s of steps) {
+    s(ctx)
+    if (slices && late() && !(await pause(slices))) return null
+  }
   ctx.restore()
+  if (slices) slices.spent += performance.now() - began
   return canvas
 }

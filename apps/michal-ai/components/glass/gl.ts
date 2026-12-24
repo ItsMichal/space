@@ -68,6 +68,7 @@ export class GlassGL {
   private pboPool: WebGLBuffer[] = []
   private backTex: WebGLTexture | null = null
   private backEpoch = -1
+  private maxTex: number | undefined
   onLost: (() => void) | null = null
 
   private constructor(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, prog: WebGLProgram) {
@@ -140,6 +141,10 @@ export class GlassGL {
       return false
     }
     if (epoch === this.backEpoch && this.backTex) return true
+    // checked beforehand: getError after the upload would hold the main thread until the GPU has caught up, up to a second on a phone
+    const { width = 0, height = 0 } = src as HTMLCanvasElement
+    this.maxTex ??= gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    if (!width || !height || Math.max(width, height) > this.maxTex || this.lost) return false
     try {
       this.backTex ??= gl.createTexture()
       gl.activeTexture(gl.TEXTURE0)
@@ -153,7 +158,7 @@ export class GlassGL {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       this.backEpoch = epoch
-      return gl.getError() === gl.NO_ERROR
+      return true
     } catch {
       this.setBackdrop(null, -1)
       return false
@@ -167,7 +172,8 @@ export class GlassGL {
   /** Grow-only backing store; returns the y offset of the rendered window inside the canvas. */
   private fit(w: number, h: number) {
     const gl = this.gl
-    const max = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+    this.maxTex ??= gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
+    const max = Math.min(4096, this.maxTex)
     const nw = Math.min(max, Math.max(this.canvas.width, Math.ceil(w / 64) * 64))
     const nh = Math.min(max, Math.max(this.canvas.height, Math.ceil(h / 64) * 64))
     if (nw !== this.canvas.width || nh !== this.canvas.height) {
