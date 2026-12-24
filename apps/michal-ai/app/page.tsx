@@ -6,7 +6,7 @@ import { HeroBackdrop } from '@/components/presence/HeroBackdrop'
 import { HeroHook } from '@/components/site/HeroHook'
 import '@/components/site/hero.css'
 import { postPath } from '@/lib/seo'
-import { heroHooks, homeWriting } from '@/lib/content/layout'
+import { heroHooks, homeWriting, HOME_POSTS } from '@/lib/content/layout'
 import { NameHeader } from '@/components/site/NameHeader'
 import { CardGrid } from '@/components/work/Showcase'
 import { JsonLd } from '@/components/seo/JsonLd'
@@ -94,7 +94,7 @@ export default function Home() {
 
       {articles.length > 0 ? (
         <HomeSection id="writing" title="Writing">
-          <CardGrid posts={latest} more="/writing" noun="post" />
+          <CardGrid posts={latest} limit={HOME_POSTS} more="/writing" noun="post" />
         </HomeSection>
       ) : null}
 

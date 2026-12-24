@@ -37,6 +37,9 @@ export const homeWork = <T extends Ranked>(projects: T[], layout: SiteLayout = s
 /** Projects for /projects: the work pins first (every project stays listed). */
 export const indexWork = <T extends { slug: string }>(projects: T[], layout: SiteLayout = siteLayout): T[] => pinned(projects, layout.work)
 
+/** How many posts Writing on the home page shows; the route's loader sends the images of exactly these. */
+export const HOME_POSTS = 4
+
 /** Writing on the home page: the writing pins first, then featured posts, then the newest. */
 export const homeWriting = <T extends Ranked>(articles: T[], layout: SiteLayout = siteLayout): T[] =>
   pinned(
