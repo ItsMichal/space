@@ -46,7 +46,7 @@ const WATCHDOG_MS = 8000
 /** How long the waiting fringes take to settle once the drop leaves, ms. */
 const SWING_OUT_MS = 120
 /** The longest the drop waits for the new page's images on screen, ms. */
-const IMAGES_MS = 1500
+const IMAGES_MS = 120
 const FOV = (32 * Math.PI) / 180
 /** How far the page is lifted toward the camera before it crumples, as a share of the camera's distance: a little, about 5% larger,
  * so while the new route loads the old page overhangs every edge and still covers it all. */
