@@ -3,11 +3,12 @@ import { forwardRef, useSyncExternalStore, type AnchorHTMLAttributes, type React
 import legacy from '@/content/redirects.json'
 import { Link as RRLink, useInRouterContext, useLocation, useNavigate } from 'react-router'
 import { paperNavigate, paperWants } from '@/components/site/paper'
+import { prefetch } from '@/lib/prefetch'
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
   href: string
   children?: ReactNode
-  /** Accepted for source compatibility with next/link; React Router prefetches on intent via `prefetch`. */
+  /** Accepted for source compatibility with next/link; every in-app link is prefetched (lib/prefetch.ts). */
   prefetch?: boolean
   scroll?: boolean
   replace?: boolean
@@ -53,7 +54,7 @@ const InRouterLink = forwardRef<HTMLAnchorElement, LinkProps>(function InRouterL
       replace={replace}
       preventScrollReset={scroll === false}
       discover="none"
-      prefetch="intent"
+      prefetch="none"
       onClick={(e) => {
         onClick?.(e)
         // A plain left click becomes a view-transition navigation that commits synchronously (`flushSync`; the Link prop of that name
@@ -106,7 +107,7 @@ export function useRouter() {
     replace: (to: string) => void navigate(currentHref(to), { replace: true, ...opts }),
     back: () => void navigate(-1),
     refresh: () => window.location.reload(),
-    prefetch: () => {},
+    prefetch: (to: string) => void prefetch(currentHref(to)),
   }
 }
 

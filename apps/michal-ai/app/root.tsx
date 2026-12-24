@@ -5,7 +5,9 @@ import './styles/type.css'
 import './styles/card.css'
 import './styles/transition.css'
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLoaderData, useLocation, type LinksFunction } from 'react-router'
+import { useEffect } from 'react'
 import { registerPosts } from '@/lib/content'
+import { ahead, install } from '@/lib/prefetch'
 import { NavBar } from '@/components/site/NavBar'
 import { CardTransitions } from '@/components/site/CardTransitions'
 import { Footer } from '@/components/site/Footer'
@@ -60,6 +62,8 @@ export default function App() {
   const { posts, previews, log } = useLoaderData<typeof loader>()
   registerPosts(posts) // the browser build answers getAllPosts() from this (see lib/content/source.client.ts)
   const { pathname } = useLocation()
+  useEffect(install, [])
+  useEffect(() => ahead(), [pathname])
   return (
     <>
       <a href="#main" className="skip-link">

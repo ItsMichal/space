@@ -1,3 +1,4 @@
+import { HERO_SIZES } from '@/lib/prefetch'
 import type { ReactNode } from 'react'
 import Link from '@/lib/nav'
 import { ArrowUpRight } from 'lucide-react'
@@ -97,7 +98,7 @@ export function ArticleLayout({
             priority
             focus={coverFocus}
             className="hero__img"
-            sizes="(min-width: 1184px) 1120px, calc(100vw - 32px)"
+            sizes={HERO_SIZES}
           />
         </figure>
       ) : (
