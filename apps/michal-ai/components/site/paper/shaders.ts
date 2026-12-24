@@ -94,7 +94,7 @@ float folds(vec2 uv, vec2 size) {
 
 export const SHEET_VS = /* glsl */ `#version 300 es
 precision highp float;
-in vec2 a_uv;
+layout(location = 0) in vec2 a_uv;
 uniform vec2 u_size, u_cell;
 uniform float u_ball, u_fold, u_R, u_shadow, u_floor, u_twirl;
 uniform vec2 u_lead;

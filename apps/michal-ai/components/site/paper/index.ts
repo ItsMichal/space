@@ -9,7 +9,14 @@
 import { PAPER_TRANSITION } from './config'
 import './paper.css'
 
+/** How long a mouse rests on a link before the page is captured for its click, ms. */
+const HOVER_MS = 45
+/** How long a finger does, in which a scroll shows itself. */
+const PRESS_MS = 16
+
 let warmed: Promise<typeof import('./engine')> | null = null
+
+const whenIdle = (fn: () => void, timeout: number) => void ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout }) : setTimeout(fn, Math.min(timeout, 1200)))
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -31,7 +38,11 @@ export function paperWants(to: string): boolean {
 }
 
 function warm() {
-  warmed ??= import('./engine')
+  if (!warmed) {
+    warmed = import('./engine')
+    // a run that comes before this is done still works, it just waits for the rest itself
+    void warmed.then((e) => e.prewarm()).catch(() => undefined)
+  }
   return warmed
 }
 
@@ -45,6 +56,8 @@ export async function paperNavigate(go: () => Promise<void> | void): Promise<voi
   try {
     const engine = await warm()
     await engine.runPaper(goOnce)
+    // ready for a click on the page now up
+    whenIdle(() => void engine.prepare().catch(() => undefined), 1500)
   } catch (err) {
     if (process.env.NODE_ENV !== 'production') console.warn('[paper] transition failed, plain navigation', err)
     if (!went) await goOnce()
@@ -54,10 +67,56 @@ export async function paperNavigate(go: () => Promise<void> | void): Promise<voi
 // Fetch the engine once the page is idle, or on the first hover of a link, so the first click does not wait for it.
 if (PAPER_TRANSITION && typeof window !== 'undefined') {
   const early = () => {
-    if (!calm()) void warm().catch(() => (warmed = null))
+    if (paperReady()) void warm().catch(() => (warmed = null))
   }
-  addEventListener('pointerover', (e) => (e.target as Element | null)?.closest?.('a[href^="/"]') && early(), { passive: true })
-  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(early, { timeout: 6000 }) : setTimeout(early, 4000))
+  /** The path a link under this event would crumple the page for. */
+  const link = (e: Event) => {
+    const a: HTMLAnchorElement | null = (e.target as Element | null)?.closest?.('a[href^="/"]') ?? null
+    return a && (!a.target || a.target === '_self') && !a.hasAttribute('download') && paperWants(a.href) ? a : null
+  }
+  // The page is captured before the click asks for it: once a mouse has rested on a link (its hover look has settled by then), else at
+  // the press. A finger that comes down to scroll moves or is cancelled before its turn, and nothing is captured.
+  let timer = 0
+  const drop = () => clearTimeout(timer)
+  const armIn = (a: Element, ms: number) => {
+    drop()
+    timer = window.setTimeout(() => void warm().then((e) => e.arm(a)).catch(() => undefined), ms)
+  }
+  const changed = () => {
+    drop()
+    void warmed?.then((e) => e.stale()).catch(() => undefined)
+  }
+  let over: Element | null = null
+  window.addEventListener(
+    'pointerover',
+    (e) => {
+      const a = link(e)
+      if (a === over) return
+      over = a
+      drop()
+      if (!a) return
+      early()
+      if (e.pointerType === 'mouse') armIn(a, HOVER_MS)
+    },
+    { passive: true }
+  )
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      const a = link(e)
+      if (!a) changed()
+      else if (e.button === 0) armIn(a, e.pointerType === 'mouse' ? 0 : PRESS_MS)
+    },
+    { passive: true }
+  )
+  window.addEventListener('keydown', (e) => e.key !== 'Enter' && changed(), { passive: true })
+  window.addEventListener('focusin', (e) => {
+    const a = link(e)
+    if (a?.matches(':focus-visible')) armIn(a, HOVER_MS)
+  })
+  window.addEventListener('pointercancel', drop, { passive: true })
+  window.addEventListener('scroll', drop, { passive: true })
+  const idle = () => whenIdle(early, 2500)
   if (document.readyState === 'complete') idle()
-  else addEventListener('load', idle, { once: true })
+  else window.addEventListener('load', idle, { once: true })
 }

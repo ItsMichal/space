@@ -8,6 +8,11 @@
 //    the fire's, an ember thrown out by the blast of the landing and carried off on swirling air (./embers.ts) until it goes out. The
 //    sheet and the embers move every frame; the glyphs flicker on twos.
 // The capture reads the page as laid out, a few tens of ms, and comes on top of PAPER_MS.
+//
+// Latency: a click must show something within a frame or two, so nothing that can be done before it waits for it. There is one stage
+// for the life of the page: its context, programs (compiled in parallel, never polled into a stall) and pipelines are made on idle by
+// prewarm(), and a run only sizes it and uploads the page. Nothing in the frame loop waits on the GPU: the burnt cells the embers
+// start from come back through a pixel buffer a frame or so later (see readCells), never a blocking readPixels.
 import { paintPage } from '@/lib/paint/page'
 import { BACKDROP_DRAW } from '../backdrop/config'
 import { IGNITE_MS, LEAD_MS, PAPER_ASH, PAPER_FPS, PAPER_MS } from './config'
@@ -80,6 +85,9 @@ function skip(el: Element, cs: CSSStyleDeclaration): boolean {
   return cs.position === 'fixed' && !el.classList.contains('paper-grid')
 }
 
+/** How long a click waits at most for a picture that has to be fetched or rasterised again. prewarm has done the ones on screen. */
+const PICTURES_MS = 100
+
 /** The visible viewport as an opaque sheet: paper colour, the live backdrop frame, then the page. */
 async function capture(w: number, h: number, scale: number): Promise<HTMLCanvasElement> {
   const out = document.createElement('canvas')
@@ -102,7 +110,7 @@ async function capture(w: number, h: number, scale: number): Promise<HTMLCanvasE
     ctx.globalAlpha = 1
   }
   // the page as it is on screen now (lib/paint), pictures it has to fetch again given a moment at most
-  return paintPage({ x: 0, y: 0, width: w, height: h, scale, skip, canvas: out, wait: 300 })
+  return paintPage({ x: 0, y: 0, width: w, height: h, scale, skip, canvas: out, wait: PICTURES_MS })
 }
 
 function perspective(fov: number, aspect: number, near: number, far: number) {
@@ -117,7 +125,10 @@ function rotation(x: number, y: number, z: number) {
   return [cy * cz, cy * sz, -sy, sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy]
 }
 
-function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
+type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
+
+/** Starts compiling and linking; asking for the result now would stall until the driver is done (see linked). */
+function build(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
   const p = gl.createProgram()!
   for (const [type, src] of [
     [gl.VERTEX_SHADER, vs],
@@ -126,64 +137,102 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
     const s = gl.createShader(type)!
     gl.shaderSource(s, src)
     gl.compileShader(s)
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`[paper] shader: ${gl.getShaderInfoLog(s)}`)
     gl.attachShader(p, s)
   }
   gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`[paper] link: ${gl.getProgramInfoLog(p)}`)
+  return p
+}
+
+function linked(gl: WebGL2RenderingContext, p: WebGLProgram): Program {
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const logs = gl.getAttachedShaders(p)?.map((x) => gl.getShaderInfoLog(x)).join(' ') ?? ''
+    throw new Error(`[paper] link: ${gl.getProgramInfoLog(p)} ${logs}`)
+  }
   const u = new Proxy({} as Record<string, WebGLUniformLocation | null>, { get: (c, k: string) => (k in c ? c[k] : (c[k] = gl.getUniformLocation(p, k))) })
   return { p, u }
 }
+
+const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 1000 }) : setTimeout(r, 30)))
+
 /** A fixed jitter for a mesh vertex, -0.5 to 0.5. */
 const jit = (i: number, j: number, k: number) => {
   const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453
   return s - Math.floor(s) - 0.5
 }
 
-function createStage(w: number, h: number, dpr: number) {
+function createStage() {
   const canvas = document.createElement('canvas')
   canvas.className = 'paper-overlay'
   canvas.setAttribute('aria-hidden', 'true')
-  canvas.width = Math.round(w * dpr)
-  canvas.height = Math.round(h * dpr)
+  // a placeholder until a run sizes it: the full multisampled buffer is only held while one is on screen
+  canvas.width = canvas.height = 1
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, depth: true, stencil: true })
   if (!gl) throw new Error('[paper] no WebGL2')
-
-  const sheet = program(gl, SHEET_VS, SHEET_FS)
-  const ash = program(gl, QUAD_VS, ASH_FS)
-  const ember = program(gl, EMBER_VS, EMBER_FS)
-
-  // sheet mesh: a grid of uv, the inner vertices nudged off the grid so it does not read as one, the edges kept straight
-  const cols = w >= h ? CELLS : Math.max(8, Math.round((CELLS * w) / h))
-  const rows = w >= h ? Math.max(8, Math.round((CELLS * h) / w)) : CELLS
-  const uv = new Float32Array((cols + 1) * (rows + 1) * 2)
-  for (let j = 0, k = 0; j <= rows; j++) {
-    for (let i = 0; i <= cols; i++, k += 2) {
-      const inner = i > 0 && i < cols && j > 0 && j < rows
-      uv[k] = (i + (inner ? 0.35 * jit(i, j, 0) : 0)) / cols
-      uv[k + 1] = (j + (inner ? 0.35 * jit(i, j, 1) : 0)) / rows
-    }
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  const building = [build(gl, SHEET_VS, SHEET_FS), build(gl, QUAD_VS, ASH_FS), build(gl, EMBER_VS, EMBER_FS)]
+  let sheet!: Program
+  let ash!: Program
+  let ember!: Program
+  let ready = false
+  /** The programs, waiting for the driver if it is not done. */
+  const link = () => {
+    if (ready) return
+    ;[sheet, ash, ember] = building.map((p) => linked(gl, p))
+    ready = true
   }
-  const idx = new Uint16Array(cols * rows * 6)
-  for (let j = 0, k = 0; j < rows; j++)
-    for (let i = 0; i < cols; i++) {
-      const a = j * (cols + 1) + i
-      const b = a + 1
-      const c = a + cols + 1
-      const d = c + 1
-      // the diagonal alternates, so the triangles do not all lean one way
-      idx.set((i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b], k)
-      k += 6
-    }
+  /** Resolves once the driver has compiled everything, without stalling on it. */
+  const compiled = async () => {
+    if (parallel) while (!lost() && building.some((p) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) await new Promise((r) => setTimeout(r, 30))
+    else await idle()
+  }
+  const lost = () => gl.isContextLost()
+
+  let w = 0
+  let h = 0
+  let dpr = 0
+  let cw = 1
+  let ch = 1
+  let gridW = 1
+  let gridH = 1
+
   const sheetVao = gl.createVertexArray()
-  gl.bindVertexArray(sheetVao)
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
-  const aUv = gl.getAttribLocation(sheet.p, 'a_uv')
-  gl.enableVertexAttribArray(aUv)
-  gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0)
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW)
+  const sheetUv = gl.createBuffer()
+  const sheetIdx = gl.createBuffer()
+  let indices = 0
+  const makeMesh = () => {
+    // sheet mesh: a grid of uv, the inner vertices nudged off the grid so it does not read as one, the edges kept straight
+    const cols = w >= h ? CELLS : Math.max(8, Math.round((CELLS * w) / h))
+    const rows = w >= h ? Math.max(8, Math.round((CELLS * h) / w)) : CELLS
+    const uv = new Float32Array((cols + 1) * (rows + 1) * 2)
+    for (let j = 0, k = 0; j <= rows; j++) {
+      for (let i = 0; i <= cols; i++, k += 2) {
+        const inner = i > 0 && i < cols && j > 0 && j < rows
+        uv[k] = (i + (inner ? 0.35 * jit(i, j, 0) : 0)) / cols
+        uv[k + 1] = (j + (inner ? 0.35 * jit(i, j, 1) : 0)) / rows
+      }
+    }
+    const idx = new Uint16Array(cols * rows * 6)
+    for (let j = 0, k = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        const a = j * (cols + 1) + i
+        const b = a + 1
+        const c = a + cols + 1
+        const d = c + 1
+        // the diagonal alternates, so the triangles do not all lean one way
+        idx.set((i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b], k)
+        k += 6
+      }
+    gl.bindVertexArray(sheetVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, sheetUv)
+    gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
+    // read at location 0 (SHEET_VS)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sheetIdx)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW)
+    indices = idx.length
+    gl.bindVertexArray(null)
+  }
   const quadVao = gl.createVertexArray()
   gl.bindVertexArray(quadVao)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
@@ -207,32 +256,34 @@ function createStage(w: number, h: number, dpr: number) {
     return t
   }
   let page: WebGLTexture | null = null
-  const setPage = (src: HTMLCanvasElement) => {
+  const setPage = (src: TexImageSource) => {
     if (page) gl.deleteTexture(page)
     page = texture(0, src, true)
   }
 
   // the glyphs, and one texel per glyph cell for what burnt under it (page colour, age); the cells get a depth buffer of their
   // own so the front of the ball wins over its back
-  const cw = Math.max(4, Math.round(GLYPH_W * dpr))
-  const ch = Math.max(6, Math.round(GLYPH_H * dpr))
-  const glyphs = texture(2, glyphAtlas(cw, ch), false)
-  const gridW = Math.ceil(canvas.width / cw)
-  const gridH = Math.ceil(canvas.height / ch)
-  const cells = gl.createTexture()
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_2D, cells)
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, gridW, gridH)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  let glyphs: WebGLTexture | null = null
+  let cells: WebGLTexture | null = null
   const cellsFb = gl.createFramebuffer()
-  gl.bindFramebuffer(gl.FRAMEBUFFER, cellsFb)
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cells, 0)
   const cellsDepth = gl.createRenderbuffer()
-  gl.bindRenderbuffer(gl.RENDERBUFFER, cellsDepth)
-  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, gridW, gridH)
-  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, cellsDepth)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  const makeCells = () => {
+    if (glyphs) gl.deleteTexture(glyphs)
+    if (cells) gl.deleteTexture(cells)
+    glyphs = texture(2, glyphAtlas(cw, ch), false)
+    cells = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, cells)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, gridW, gridH)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellsFb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cells, 0)
+    gl.bindRenderbuffer(gl.RENDERBUFFER, cellsDepth)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, gridW, gridH)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, cellsDepth)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
 
   // the embers: a unit quad, and per ember its place, glyph and colour (7 floats)
   const emberVao = gl.createVertexArray()
@@ -254,46 +305,68 @@ function createStage(w: number, h: number, dpr: number) {
   }
   gl.bindVertexArray(null)
 
-  const minDim = Math.min(w, h)
-  // the ball keeps the sheet area in mind, so a tall phone page still makes a loose, fist-sized wad
-  const R = Math.min(0.2 * Math.sqrt(w * h), 0.4 * minDim)
-  const D = h / 2 / Math.tan(FOV / 2)
-  const vp = perspective(FOV, w / h, D * 0.1, D * 4)
-  // view = translate(0, 0, -D): only the last column of the projection changes
-  vp[12] += vp[8] * -D
-  vp[13] += vp[9] * -D
-  vp[14] += vp[10] * -D
-  vp[15] += vp[11] * -D
-  // the site's palette, as the current theme sets it
-  const css = getComputedStyle(document.documentElement)
-  const token = (name: string, fallback: string) => rgb(css.getPropertyValue(name).trim() || fallback)
-  const paper = token('--paper', '#f4f1e8')
-  const ink = token('--ink', '#18211b')
-  const back = paper.map((c) => c * 0.97)
-  const lum = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
-  const fire = {
-    hot: token('--presence-5', '#9a7a00'),
-    flame: token('--presence-4', '#c9592a'),
-    rose: token('--presence-6', '#b04462'),
-    cool: token('--ink-faint', '#7f8777'),
-    // char is the darker of paper and ink, whichever the theme makes it
-    char: lum(ink) < lum(paper) ? ink : paper.map((c) => c * 0.6),
+  let R = 1
+  let D = 1
+  let vp: number[] = []
+  /** Everything that follows from the viewport and the pixel ratio. The canvas itself is sized by `begin`. */
+  const measure = (nw: number, nh: number, ndpr: number) => {
+    if (nw === w && nh === h && ndpr === dpr) return
+    w = nw
+    h = nh
+    dpr = ndpr
+    cw = Math.max(4, Math.round(GLYPH_W * dpr))
+    ch = Math.max(6, Math.round(GLYPH_H * dpr))
+    gridW = Math.ceil(Math.round(w * dpr) / cw)
+    gridH = Math.ceil(Math.round(h * dpr) / ch)
+    makeMesh()
+    makeCells()
+    read = new Uint8Array(gridW * gridH * 4)
+    lastSpawn = new Float32Array(gridW * gridH)
+    // the ball keeps the sheet area in mind, so a tall phone page still makes a loose, fist-sized wad
+    R = Math.min(0.2 * Math.sqrt(w * h), 0.4 * Math.min(w, h))
+    D = h / 2 / Math.tan(FOV / 2)
+    vp = perspective(FOV, w / h, D * 0.1, D * 4)
+    // view = translate(0, 0, -D): only the last column of the projection changes
+    vp[12] += vp[8] * -D
+    vp[13] += vp[9] * -D
+    vp[14] += vp[10] * -D
+    vp[15] += vp[11] * -D
   }
 
+  // the site's palette, as the current theme sets it
+  const palette = () => {
+    const css = getComputedStyle(document.documentElement)
+    const token = (name: string, fallback: string) => rgb(css.getPropertyValue(name).trim() || fallback)
+    const paper = token('--paper', '#f4f1e8')
+    const ink = token('--ink', '#18211b')
+    const lum = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    return {
+      paper,
+      back: paper.map((c) => c * 0.97),
+      hot: token('--presence-5', '#9a7a00'),
+      flame: token('--presence-4', '#c9592a'),
+      rose: token('--presence-6', '#b04462'),
+      cool: token('--ink-faint', '#7f8777'),
+      // char is the darker of paper and ink, whichever the theme makes it
+      char: lum(ink) < lum(paper) ? ink : paper.map((c) => c * 0.6),
+    }
+  }
+  let fire = palette()
+
   let drawing = 0
-  let stopped = false
+  /** The run on screen; a loop whose run is not this one any more has been ended. */
+  let run = 0
   // this run's own crumple: which way it turns, twirls and gathers, and where its folds fall
-  const crumple = randomCrumple()
+  let crumple = randomCrumple()
 
   // the embers' sim: the blast from the middle of the ball as it lands, this run's air, and the burnt cells read back to spawn from
-  const runSeed = Math.floor(Math.random() * 2 ** 31)
-  const scale = Math.min(canvas.width, canvas.height)
-  const blast: Blast = { cx: canvas.width / 2, cy: canvas.height / 2, at: DROPS[0].at + FALL_MS, scale, waves: air(scale, seeded(runSeed)) }
+  let runSeed = 0
+  let blast!: Blast
   const sparks = embers()
   const instances = new Float32Array(sparks.x.length * 7)
-  const read = new Uint8Array(gridW * gridH * 4)
-  const lastSpawn = new Float32Array(gridW * gridH)
-  let rand = seeded(runSeed + 1)
+  let read = new Uint8Array(4)
+  let lastSpawn = new Float32Array(1)
+  let rand = seeded(1)
   let simMs = 0
   const freshMax = 64 + (191 * FRESH) / PAPER_ASH
   const resetSim = () => {
@@ -302,7 +375,6 @@ function createStage(w: number, h: number, dpr: number) {
     rand = seeded(runSeed + 1)
     simMs = 0
   }
-  resetSim()
 
   /** state: 0 the sheet, 1 the burn state per glyph cell, 2 the cast shadow. */
   const drawSheet = (s: Frame, state: 0 | 1 | 2) => {
@@ -331,15 +403,15 @@ function createStage(w: number, h: number, dpr: number) {
     gl.uniform1f(u.u_floor, -0.55 * R * s.ball)
     // it comes in as the sheet lifts off the page, or gathers
     gl.uniform1f(u.u_shadowA, Math.max(0.14 * Math.min(1, s.ball / 0.3), 0.08 * s.lift))
-    gl.uniform3fv(u.u_back, back)
+    gl.uniform3fv(u.u_back, fire.back)
     gl.uniform3fv(u.u_char, fire.char)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, page)
     gl.bindVertexArray(sheetVao)
-    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0)
+    gl.drawElements(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0)
   }
 
-  /** The burn state per glyph cell, into `cells`; read back into `read` too when asked. */
+  /** The burn state per glyph cell, into `cells`; read back into `read`, waiting for the GPU, when asked (scrubbing only). */
   const burnCells = (s: Frame, readBack: boolean) => {
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
@@ -349,29 +421,67 @@ function createStage(w: number, h: number, dpr: number) {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     drawSheet(s, 1)
     if (readBack) gl.readPixels(0, 0, gridW, gridH, gl.RGBA, gl.UNSIGNED_BYTE, read)
+    if (queue && !fence) queueRead()
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
-  /** Runs the embers on to `ms` in fixed steps: each step every freshly burnt cell lets go of its ember, then they all move. */
-  const advance = (ms: number) => {
+  // The live run reads the cells without waiting: the copy goes into a pixel buffer behind the frame's own drawing, and is fetched
+  // on a later frame once its fence has passed. An ember then leaves its cell a frame or two after it burnt, at the place it burnt.
+  const pbo = gl.createBuffer()
+  let fence: WebGLSync | null = null
+  let queue = false
+  let pboSize = 0
+  const queueRead = () => {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+    if (pboSize !== read.length) gl.bufferData(gl.PIXEL_PACK_BUFFER, (pboSize = read.length), gl.STREAM_READ)
+    gl.readPixels(0, 0, gridW, gridH, gl.RGBA, gl.UNSIGNED_BYTE, 0)
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  }
+  const dropRead = () => {
+    if (fence) gl.deleteSync(fence)
+    fence = null
+  }
+  /** True when a new copy of the cells has landed in `read`. */
+  const fetchRead = () => {
+    if (!fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false
+    dropRead()
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo)
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, read)
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    return true
+  }
+
+  /** Every freshly burnt cell in `read` lets go of its ember, at `t`. */
+  const release = (t: number) => {
+    const paper = fire.paper
+    for (let j = 0, k = 0; j < gridH; j++)
+      for (let i = 0; i < gridW; i++, k++) {
+        const a = read[k * 4 + 3]
+        if (a < 64 || a > freshMax || t - lastSpawn[k] < COOLDOWN_MS) continue
+        lastSpawn[k] = t
+        if (rand() > SPAWN) continue
+        const rgb: [number, number, number] = [read[k * 4] / 255, read[k * 4 + 1] / 255, read[k * 4 + 2] / 255]
+        // where it burnt through text (anything well off the paper colour) it starts in that colour
+        const off = Math.hypot(rgb[0] - paper[0], rgb[1] - paper[1], rgb[2] - paper[2])
+        const ink = Math.min(1, Math.max(0, (off - 0.15) / 0.25))
+        spawn(sparks, blast, (i + rand()) * cw, (j + rand()) * ch, t, PAPER_MS - 20, rgb, ink, rand)
+      }
+  }
+
+  /** Runs the embers on to `ms` in fixed steps. Live, the cells come from the last copy that has landed; a scrub (`exact`) reads
+   * them at every step, so it replays the same whatever the display did. */
+  const advance = (ms: number, exact = false) => {
+    if (!exact && fetchRead()) release(Math.max(simMs, 1))
     while (simMs + STEP_MS <= ms) {
       const t = simMs + STEP_MS
-      const s = frameAt(t / PAPER_MS, crumple)
       // cells are freshly burnt only while the front crosses the sheet and a little after
-      if (s.burn > 0 && s.burn < 1 + FRESH) {
-        burnCells(s, true)
-        for (let j = 0, k = 0; j < gridH; j++)
-          for (let i = 0; i < gridW; i++, k++) {
-            const a = read[k * 4 + 3]
-            if (a < 64 || a > freshMax || t - lastSpawn[k] < COOLDOWN_MS) continue
-            lastSpawn[k] = t
-            if (rand() > SPAWN) continue
-            const rgb: [number, number, number] = [read[k * 4] / 255, read[k * 4 + 1] / 255, read[k * 4 + 2] / 255]
-            // where it burnt through text (anything well off the paper colour) it starts in that colour
-            const off = Math.hypot(rgb[0] - paper[0], rgb[1] - paper[1], rgb[2] - paper[2])
-            const ink = Math.min(1, Math.max(0, (off - 0.15) / 0.25))
-            spawn(sparks, blast, (i + rand()) * cw, (j + rand()) * ch, t, PAPER_MS - 20, rgb, ink, rand)
-          }
+      if (exact) {
+        const s = frameAt(t / PAPER_MS, crumple)
+        if (s.burn > 0 && s.burn < 1 + FRESH) {
+          burnCells(s, true)
+          release(t)
+        }
       }
       step(sparks, blast, t, STEP_MS)
       simMs = t
@@ -413,9 +523,12 @@ function createStage(w: number, h: number, dpr: number) {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, e.n)
   }
 
-  const draw = (s: Frame) => {
+  const draw = (s: Frame, live = false) => {
     const lit = s.burn > -EDGE
+    // cells are freshly burnt only while the front crosses the sheet and a little after
+    queue = live && s.burn > 0 && s.burn < 1 + FRESH
     if (lit) burnCells(s, false)
+    queue = false
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
     gl.viewport(0, 0, canvas.width, canvas.height)
@@ -468,6 +581,7 @@ function createStage(w: number, h: number, dpr: number) {
    * and `window.__paperScrub(T)` then draws any other point of it. The drop waits in the lead-in, before the fire catches, until `ready` resolves
    * (the new route has committed under the sheet). */
   const play = async (ready: Promise<unknown>) => {
+    const mine = run
     const hold = process.env.NODE_ENV !== 'production' ? (window as { __paperHold?: number }).__paperHold : undefined
     let loaded = false
     void ready.then(() => (loaded = true))
@@ -477,7 +591,7 @@ function createStage(w: number, h: number, dpr: number) {
     let leftAt = 0
     for (;;) {
       const now = await frame()
-      if (stopped) return
+      if (run !== mine || lost()) return
       // still loading: the clock stops in the lead-in just short of the fire catching (it would hold a half-burnt sheet after that),
       // the sheet held before the drop, its fringes working
       if (!loaded && now - t0 > HOLD_MS) {
@@ -493,31 +607,100 @@ function createStage(w: number, h: number, dpr: number) {
         // the embers are a sim: a held or scrubbed point replays it from the start
         const show = (T: number) => {
           resetSim()
-          advance(T * PAPER_MS)
+          advance(T * PAPER_MS, true)
           drawing = flickerAt(T * PAPER_MS, PAPER_FPS)
           draw(frameAt(T, crumple))
         }
         show(hold)
         ;(window as { __paperScrub?: (T: number) => void }).__paperScrub = show
         // held for inspection until the page is reloaded, or the next navigation takes over
-        while (!stopped) await frame()
+        while (run === mine) await frame()
         return
       }
       advance(ms)
       drawing = flickerAt(ms, PAPER_FPS)
-      draw(at(T))
+      draw(at(T), true)
       if (T >= 1) return
     }
   }
 
-  const destroy = () => {
-    stopped = true
+  /** The run is over: off the page, its buffers let go of; the context and its programs stay for the next one. */
+  const end = () => {
+    run++
     canvas.remove()
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    dropRead()
+    if (page) gl.deleteTexture(page)
+    page = null
+    canvas.width = canvas.height = 1
   }
 
-  return { canvas, setPage, draw, play, destroy }
+  /** A run begins: the canvas takes the viewport's size, and a crumple, a palette and an air of its own. */
+  const begin = (nw: number, nh: number, ndpr: number) => {
+    if (run % 2) end()
+    link()
+    measure(nw, nh, ndpr)
+    canvas.width = Math.round(w * dpr)
+    canvas.height = Math.round(h * dpr)
+    run++
+    fire = palette()
+    crumple = randomCrumple()
+    runSeed = Math.floor(Math.random() * 2 ** 31)
+    const scale = Math.min(canvas.width, canvas.height)
+    blast = { cx: canvas.width / 2, cy: canvas.height / 2, at: DROPS[0].at + FALL_MS, scale, waves: air(scale, seeded(runSeed)) }
+    dropRead()
+    resetSim()
+  }
+
+  /** Draws every pass once, small and out of sight: drivers build the pipeline at the first draw, not at the link, and that must not
+   * be the first click's. */
+  const rehearse = (nw: number, nh: number, ndpr: number) => {
+    link()
+    measure(nw, nh, ndpr)
+    if (run % 2 || armed) return // one is on screen (begin and end each count one)
+    canvas.width = canvas.height = 16
+    const blank = document.createElement('canvas')
+    blank.width = blank.height = 4
+    blank.getContext('2d')!.fillRect(0, 0, 4, 4)
+    setPage(blank)
+    blast = { cx: 8, cy: 8, at: 0, scale: 16, waves: air(16, seeded(1)) }
+    resetSim()
+    spawn(sparks, blast, 8, 8, 0, PAPER_MS, [0, 0, 0], 1, rand)
+    draw(frameAt(0, crumple))
+    draw(frameAt((IGNITE_MS + 120) / PAPER_MS, crumple))
+    resetSim()
+    if (page) gl.deleteTexture(page)
+    page = null
+    canvas.width = canvas.height = 1
+    gl.flush()
+  }
+
+  return { canvas, setPage, draw, play, begin, end, rehearse, compiled, lost }
 }
+
+/** The one stage. Made on idle (prewarm), or by the first run if that comes sooner; made again if its context is ever lost. */
+let stage: ReturnType<typeof createStage> | null = null
+const theStage = () => (stage && !stage.lost() ? stage : (stage = createStage()))
+
+const pixelRatio = () => Math.min(devicePixelRatio || 1, MAX_DPR)
+
+/** Gets everything a run needs ready while the page is idle: the context, the programs, the pipelines, the glyphs' font. */
+export async function prewarm(): Promise<void> {
+  const s = theStage()
+  await Promise.all([s.compiled(), document.fonts?.load(`500 13px ${mono()}`).catch(() => undefined)])
+  await idle()
+  if (s === stage && !s.lost()) s.rehearse(document.documentElement.clientWidth, innerHeight, pixelRatio())
+  await idle()
+  await prepare()
+}
+
+/** Has the pictures the capture of this page needs (its svgs, as images) rasterised ahead of the click. Nothing is drawn. */
+export async function prepare(): Promise<void> {
+  if (current) return
+  await paintPage({ x: 0, y: 0, width: document.documentElement.clientWidth, height: innerHeight, scale: 1, skip, dry: true })
+}
+
+/** Resolves in a task of its own after the next frame has been drawn. */
+const painted = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)))
 
 /** Resolves once the images on screen in the new page have loaded and decoded, or after IMAGES_MS at most. */
 function imagesOnScreen(): Promise<void> {
@@ -532,6 +715,55 @@ function imagesOnScreen(): Promise<void> {
 /** Ends the transition on screen, if any, at once: a newer navigation takes over from it. */
 let current: (() => void) | null = null
 
+/** The page as it was at the first sign of a click (a hover that stays, a press), its sheet already on the GPU: the click itself then
+ * has only a canvas to append. Good for that link (its hover look is on
+ * the sheet), page, scroll and size, and for ARM_MS, so what is on the sheet is what is on screen. */
+type Armed = { link: Element; w: number; h: number; dpr: number; x: number; y: number; path: string; at: number; done: Promise<void>; ready: boolean }
+let armed: Armed | null = null
+let disarm = 0
+const ARM_MS = 2500
+
+const fits = (a: Armed | null): a is Armed =>
+  a !== null &&
+  performance.now() - a.at < ARM_MS &&
+  a.w === document.documentElement.clientWidth &&
+  a.h === innerHeight &&
+  a.dpr === pixelRatio() &&
+  a.x === scrollX &&
+  a.y === scrollY &&
+  a.path === location.pathname
+
+/** Captures the page for a click that is likely. Does nothing while a transition is on screen or a fitting capture is at hand. */
+export function arm(link: Element): void {
+  if (current || (fits(armed) && armed.link === link)) return
+  const s = theStage()
+  const w = document.documentElement.clientWidth
+  const h = innerHeight
+  const dpr = pixelRatio()
+  const a: Armed = { link, w, h, dpr, x: scrollX, y: scrollY, path: location.pathname, at: performance.now(), done: Promise.resolve(), ready: false }
+  armed = a
+  a.done = capture(w, h, dpr)
+    .then((page) => {
+      if (armed !== a) return
+      s.begin(w, h, dpr)
+      s.setPage(page)
+      s.draw(frameAt(0))
+      a.ready = true
+    })
+    .catch(() => void (armed === a && (armed = null)))
+  // no click came: give the buffers back
+  clearTimeout(disarm)
+  disarm = window.setTimeout(stale, ARM_MS + 100)
+}
+
+/** The page is about to change under the capture (a press or a key somewhere else), or its time is up: lets it and its buffers go. */
+export function stale(): void {
+  clearTimeout(disarm)
+  if (!armed) return
+  armed = null
+  if (!current) stage?.end()
+}
+
 /** Runs the whole transition; `go` performs the navigation and resolves once the new route has committed. A transition started
  * while another is on screen ends that one first, and captures the page as it then is. */
 export async function runPaper(go: () => Promise<void> | void): Promise<void> {
@@ -542,13 +774,24 @@ export async function runPaper(go: () => Promise<void> | void): Promise<void> {
   const root = document.documentElement
   const w = root.clientWidth
   const h = innerHeight
-  const dpr = Math.min(devicePixelRatio || 1, MAX_DPR)
+  const dpr = pixelRatio()
   const t0 = performance.now()
-  // the glyphs need the monospace loaded; a page without code on it may not have fetched it yet
-  const [old] = await Promise.all([capture(w, h, dpr), document.fonts?.load(`500 13px ${mono()}`).catch(() => undefined)])
+  // the sheet made ready at the press, or on the hover before it, or else made now
+  const early = fits(armed) ? armed : null
+  let old: HTMLCanvasElement | null = null
+  if (early && !early.ready) await early.done
+  const usable = early?.ready && armed === early
+  armed = null
+  clearTimeout(disarm)
+  try {
+    if (!usable) old = await capture(w, h, dpr)
+  } catch (err) {
+    if (!superseded) current = null
+    throw err
+  }
   const t1 = performance.now()
   if (superseded) return
-  const stage = createStage(w, h, dpr)
+  const stage = theStage()
   const held = process.env.NODE_ENV !== 'production' && (window as { __paperHold?: number }).__paperHold != null
   const watchdog = held ? 0 : window.setTimeout(() => finish(), WATCHDOG_MS)
   let done = false
@@ -561,16 +804,21 @@ export async function runPaper(go: () => Promise<void> | void): Promise<void> {
     // CardTransitions in the commit, often after `go` resolves) must not start now that the page is up, or it pops out and in
     root.removeAttribute('data-fade')
     root.removeAttribute('data-paper')
-    stage.destroy()
+    stage.end()
   }
   current = finish
   try {
-    stage.setPage(old)
+    if (old) {
+      stage.begin(w, h, dpr)
+      stage.setPage(old)
+    }
+    // (again if it was armed: what a canvas off the page has drawn need not survive until it is on it)
     stage.draw(frameAt(0))
     document.body.appendChild(stage.canvas)
     // the old page goes under the sheet at once; the new one shows through as soon as it has committed
     root.setAttribute('data-paper', 'hide')
-    const nav = Promise.resolve(go()).then(() => {
+    // the sheet is on screen before the router starts to render: that is a long task on a phone, and must not hold the first frame
+    const nav = painted().then(go).then(() => {
       if (!done) root.setAttribute('data-paper', '')
     })
     // the drop leaves once the new route has committed (its data loaded) and the images it shows have come in
