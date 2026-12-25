@@ -1,16 +1,24 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Merry Christmas Marcin!</title><meta name="description" content="A Christmas puzzle game for one player."><meta name="robots" content="noindex"><meta name="theme-color" content="#0f0e13">
-<meta http-equiv="refresh" content="2;url=http://marcin-xmas.local:8110/">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/page.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b1530"><meta name="referrer" content="no-referrer">
+<title>Merry Christmas Marcin!</title>
+<link rel="icon" href="art/icon.png"><link rel="stylesheet" href="game.CTRSLE6K.css?v=5bbe2b33">
 </head>
 <body>
-<main class="wrap pg">
-<h1>Merry Christmas Marcin!</h1>
-<p>The game is on the WiFi at the house. Join it, then open the game.</p>
-<p class="crow"><a class="btn btn-blue" href="http://marcin-xmas.local:8110/">Open the game</a></p>
+<canvas id="view"></canvas>
+<section id="scroll" hidden></section>
+<nav id="hud" hidden></nav>
+<button id="back" type="button" hidden></button>
+<h1 id="title" hidden></h1>
+<main id="foot">
+  <button id="card" type="button" hidden><b id="name"></b><span id="how"></span><span id="live" role="status"></span></button>
+  <p id="text" role="status"></p>
+  <div id="bar"></div>
+  <p id="note" role="status"></p>
 </main>
+<div id="flash"></div>
+<div id="loading" role="progressbar"><i id="load"></i></div>
+<script type="module" src="game.GX3I65BK.js?v=6b0c6265"></script>
 </body>
 </html>
