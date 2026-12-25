@@ -1,0 +1,5 @@
+Sound effects by Kenney (www.kenney.nl): "Interface Sounds", "Casino Audio" and "Music Jingles".
+Licence: Creative Commons Zero, CC0 (http://creativecommons.org/publicdomain/zero/1.0/).
+Taken from opengameart.org, where Kenney shares them, then cut and made smaller:
+press drop_003, bauble glass_001, colour pluck_002, click glass_006, dot glass_002, wrong error_004, on toggle_001, off drop_004, won confirmation_002, shine glass_004,
+spin card-slide-2, hang chip-lay-3, print card-slide-5, card card-slide-6, peel cards-pack-open-1, place card-place-1, gift jingles_STEEL07.

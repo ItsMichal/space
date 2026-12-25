@@ -1,0 +1,1 @@
+frost.webp: normal map of "Snow 006", wood.webp: colour of "Wood 051", both by ambientCG.com (https://ambientcg.com), licence CC0 1.0 Universal, made smaller.
