@@ -127,7 +127,7 @@ No hover zoom on pictures, no picture parallax, no glyph tilt (removed in the un
 - `/api/live`: Twitch Helix with an app token, edge-cached 45 s. `/api/clips`: top clips, cached 1 h. `/api/clip-thumb/<id>`
   and `/api/game-art/<id>`: same-origin image proxies, restricted to ids from the cached clips payload.
 - `/api/xmas/*` (`worker/xmas.js`): the Christmas game's mailbox between the phone and the Mac that runs the game, one Durable Object in memory. The Mac's
-  key is not in the repo, only a hash. Invocation logs are off in `wrangler.jsonc` so its calls are not kept; `console.warn` still is.
+  key is not in the repo, only a hash. Invocation logs are off in `wrangler.jsonc` so its calls are not kept; `console.warn` still is. `/api/xmas/a/*` is the same mailbox for `marcin-xmas/admin/`, with a key of its own.
 - Secrets `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` are set by the owner with `wrangler secret put`. Agents never handle
   the values. Without them the endpoints answer an "unknown" payload.
 - Twitch failures return an "unknown" payload, never a 5xx.

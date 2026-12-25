@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './index.js';
-import { Xmas, xmas, phoneKey, roomOf } from './xmas.js';
+import { Xmas, xmas, phoneKey, adminKey, roomOf } from './xmas.js';
 
-const MAC = 'ab'.repeat(32), PHONE = await phoneKey(MAC), ROOM = await roomOf(PHONE);
+const MAC = 'ab'.repeat(32), PHONE = await phoneKey(MAC), ROOM = await roomOf(PHONE), BOSS = await adminKey(MAC), ADMIN = await roomOf(BOSS);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // one mailbox with short times; `phone` and `mac` go through the Worker's own route
 function box(times = {}) {
   const o = new Xmas(null, null, { poll: 120, again: 80, answer: 600, away: 250, ...times });
   const env = { XMAS: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => o.fetch(new Request(url, init)) }) } };
-  const call = (path, init) => xmas(new Request(`https://halmic.com/api/xmas${path}`, init), env, ROOM);
+  const call = (path, init) => xmas(new Request(`https://halmic.com/api/xmas${path}`, init), env, ROOM, ADMIN);
   return {
     o, call,
     phone: (path, init = {}) => call(`/g${path}`, { ...init, headers: { 'x-key': PHONE } }),
@@ -33,6 +33,23 @@ test('xmas: a question reaches the waiting Mac and its answer comes back', async
   for (const [k, v] of [['cache-control', 'no-store'], ['x-robots-tag', 'noindex'], ['x-content-type-options', 'nosniff']]) assert.equal(a.headers.get(k), v);
   assert.equal((await b.answer(id(q), 'late')).status, 204);   // a repeated answer is fine
   assert.equal(b.o.open.size, 0);
+});
+
+test('xmas: only the admin key reaches the admin page, and the Mac is told', async () => {
+  const b = box(), as = (key, path) => b.call(path, { headers: { 'x-key': key, 'x-admin': '1' } });
+  for (const [k, p] of [[PHONE, '/a/state'], [MAC, '/a/state'], ['0'.repeat(32), '/a/state'], ['', '/a/state'], [BOSS, '/g/state'], [BOSS, '/mac/next']]) assert.equal((await as(k, p)).status, 404);
+  let poll = b.next();
+  await settled(b);
+  let asked = as(BOSS, '/a/state');
+  let q = await poll;
+  assert.deepEqual([q.headers.get('x-path'), q.headers.get('x-admin')], ['/state', '1']);
+  await b.answer(id(q), 'yes');
+  assert.equal(await (await asked).text(), 'yes');
+  poll = b.next(); asked = as(PHONE, '/g/a/state');   // a phone that claims to be the admin
+  q = await poll;
+  assert.equal(q.headers.get('x-admin'), null);
+  await b.answer(id(q), '');
+  await asked;
 });
 
 test('xmas: binary answers and answers without a body', async () => {
