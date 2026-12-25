@@ -1,6 +1,10 @@
 // halmic Worker: static assets plus GET /api/live (is halmictv live on Twitch?), GET /api/clips (top clips) and GET /api/clip-thumb/<id> and GET /api/game-art/<id> (a clip's thumbnail and its game's box art, proxied so the page makes no third-party image requests). Plain module, no dependencies.
 // Secrets (wrangler secret put): TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET. Without them the endpoint answers "unknown" (never an error).
 // Only /api/* reaches this Worker (assets.run_worker_first); everything else is served straight from ./public.
+// /api/xmas/* is the Christmas game's mailbox, all of it in xmas.js.
+import { xmas } from './xmas.js';
+export { Xmas } from './xmas.js';
+
 const CHANNEL = 'halmictv';
 const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const HELIX_URL = `https://api.twitch.tv/helix/streams?user_login=${CHANNEL}`;
@@ -207,6 +211,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith('/api/xmas/')) return xmas(request, env);
     const th = url.pathname.match(/^\/api\/clip-thumb\/([A-Za-z0-9_-]+)$/) ?? url.pathname.match(/^\/api\/game-art\/(\d+)$/);
     if (th) {
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, 'no-store', { allow: 'GET' });

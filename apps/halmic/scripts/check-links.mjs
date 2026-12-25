@@ -5,13 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homeStats } from '../stats.mjs';
 import { model, SIZE_CLS } from '../bentos.mjs';
+import { problems as xmasProblems } from './xmas-files.mjs';
 import { parseLayout, resolve as arrangeHome, isDefault } from '../layout.mjs';
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const SITE = 'https://halmic.com';
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 const sprite = fs.readFileSync(path.join(pub, 'icons.svg'), 'utf8');
 const symbols = new Set([...sprite.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]));
-const htmls = walk(pub).filter((f) => f.endsWith('.html'));
+// public/marcin-xmas/ is a game copied in by xmas-files.mjs, not a page of this site: its own rules are in xmas-files.mjs and run at the end
+const htmls = walk(pub).filter((f) => f.endsWith('.html') && !f.startsWith(path.join(pub, 'marcin-xmas') + path.sep));
 const bad = [];
 // content/layout.json: the build must follow it whatever it says; the editorial checks below (which film leads, which games come first) hold for the default arrangement only
 const cj = (p) => JSON.parse(fs.readFileSync(path.join(pub, '..', 'content', p), 'utf8'));
@@ -241,5 +243,7 @@ for (const m of sm.matchAll(/<loc>([^<]+)<\/loc>/g)) { check('sitemap.xml', m[1]
 if (!/name="robots" content="noindex"/.test(fs.readFileSync(path.join(pub, '404.html'), 'utf8'))) bad.push('404.html: not noindex');
 for (const f of ['robots.txt', 'llms.txt', 'rss.xml']) for (const m of fs.readFileSync(path.join(pub, f), 'utf8').matchAll(/https:\/\/halmic\.com(\/[^\s<)"]*)/g)) check(f, m[1]);
 if (/calm/.test(fs.readFileSync(path.join(pub, 'llms.txt'), 'utf8'))) bad.push('llms.txt mentions calm');
+bad.push(...xmasProblems(path.join(pub, 'marcin-xmas'), pub));
+if (!/\n\/marcin-xmas\/\*\n(  ! .*\n)*  Content-Security-Policy: default-src 'none'; script-src 'self';/.test(fs.readFileSync(path.join(pub, '_headers'), 'utf8'))) bad.push('_headers: /marcin-xmas/* needs its own strict policy');
 if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
 console.log(`links ok: ${htmls.length} pages`);

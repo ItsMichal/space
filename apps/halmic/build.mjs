@@ -364,6 +364,11 @@ write('_headers', [
   rule('/*.js', { 'Cache-Control': 'public, max-age=31536000, immutable' }),
   rule('/icons.svg', { 'Cache-Control': 'public, max-age=31536000, immutable' }),
   ...['jpg', 'png', 'svg'].map((e) => rule(`/*.${e}`, { 'Cache-Control': 'public, max-age=86400' })),
+  // the Christmas game (public/marcin-xmas/, copied in by scripts/xmas-files.mjs, never touched here) may load its own files and nothing else, not
+  // even the analytics script Cloudflare adds. Its files revalidate, except js and css, which are linked by content.
+  // Cloudflare applies the matching rules in the order of their paths' characters, so these come after /*.js and /*.png whatever the order here.
+  rule('/marcin-xmas/*', { '! Content-Security-Policy': null, '! Referrer-Policy': null, '! Cache-Control': null, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'public, max-age=0, must-revalidate' }),
+  ...['css', 'js'].map((e) => rule(`/marcin-xmas/*.${e}`, { '! Cache-Control': null, 'Cache-Control': 'public, max-age=31536000, immutable' })),
 ].join('\n'));
 
 // ---- sitemap, robots, rss, llms ----
