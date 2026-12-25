@@ -3,12 +3,16 @@
   "name": "halmic",
   "main": "worker/index.js",
   "compatibility_date": "2026-10-01",
-  // Only /api/* runs the Worker (live status); everything else is served straight from ./public.
+  // Only /api/* runs the Worker (live status, clips, the Christmas mailbox); everything else is served straight from ./public.
   "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
   // Secrets, set once with `wrangler secret put`: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (without them /api/live answers "unknown").
   // Requires the halmic.com zone in the Cloudflare account. workers.dev and preview URLs are off: halmic.com is the only address.
   "routes": [{ "pattern": "halmic.com", "custom_domain": true }, { "pattern": "www.halmic.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": true }
+  // The Christmas game's mailbox (worker/xmas.js): one Durable Object, in memory only, created by the deploy.
+  "durable_objects": { "bindings": [{ "name": "XMAS", "class_name": "Xmas" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Xmas"] }],
+  // Only what the code logs itself (console.warn) is kept: a log line per request would hold the addresses and headers of the mailbox's calls.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }
